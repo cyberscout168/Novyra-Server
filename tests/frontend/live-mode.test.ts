@@ -10,7 +10,7 @@ const timestamp = '2026-12-15T12:00:00.000Z';
 const resource = { collection_status: 'complete', unavailable_reason: null };
 const fixture = () => ({
   data: {
-    ...resource,
+    collection_status: 'complete',
     collection_started_at: timestamp,
     collection_finished_at: timestamp,
     system: { ...resource, hostname: 'debian-node', distribution: 'Debian', release: '13', kernel: 'Linux 6.12', architecture: 'x86_64', uptime_seconds: 3600 },
@@ -58,6 +58,18 @@ test('backend unavailable and timeout produce explicit errors without Demo fallb
 test('malformed API response is rejected', () => {
   const body = fixture();
   body.meta.api_version = 'v2';
+  assert.throws(() => parseInventoryEnvelope(body), error => error instanceof ApiClientError && error.kind === 'invalid');
+});
+
+test('aggregate inventory accepts a response without top-level unavailable_reason', () => {
+  const body = fixture();
+  const parsed = parseInventoryEnvelope(body);
+  assert.equal(parsed.data.collection_status, 'complete');
+});
+
+test('aggregate inventory rejects an invalid top-level collection_status', () => {
+  const body = fixture();
+  body.data.collection_status = 'invalid';
   assert.throws(() => parseInventoryEnvelope(body), error => error instanceof ApiClientError && error.kind === 'invalid');
 });
 
