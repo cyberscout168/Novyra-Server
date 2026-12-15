@@ -26,16 +26,16 @@
 
 - Repository state and original commit were verified locally after clone.
 - Relative Markdown links were checked and all targets exist; automated Markdown linting is not configured.
-- `git diff --check` found no whitespace errors in the tracked README change. New files were then staged for the complete staged diff review.
+- `git diff --check` and `git diff --cached --check` found no whitespace errors; the full staged diff was reviewed.
 - A targeted scan found no credential assignments, API keys, tokens, or PPPoE credentials. Its only match was the general phrase “PPPoE passthrough assistant.”
 - This is documentation-only work. No application test suite exists or was run.
 
 ## Git status
 
 - Original commit preserved: `34ed1532f2e250f863bc3fbbcbf5c546f7bc5951`.
-- Documentation integration commit: pending.
+- Documentation integration commit: `4d4de2554c9b37ef8a71c59f704736dca9c7d6fd` (`docs: establish NOVYRA Server project foundation`).
 - Push status: pending remote confirmation.
-- Remaining blockers: none known for local documentation work; push requires available GitHub write access.
+- Remaining blockers: none known for local documentation work; the push must still be confirmed against the remote branch.
 
 ## Recommended next task
 
