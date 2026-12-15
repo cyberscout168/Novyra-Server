@@ -1,63 +1,51 @@
-# Testing strategy
+# NOVYRA Server QA and testing
 
-No test suite or product code exists yet. Define checks with each implementation slice; do not treat this strategy as evidence that tests have run.
+## Status
 
-## Layers
+The project has frontend tests, mocked backend tests, shell smoke tests, and static release-contract checks. Local source/build checks do not substitute for the mandatory isolated Debian installation and integration matrix. `v1.0.0-rc.1` release gates are not passed.
 
-- **Static checks:** formatting, linting, type checks, dependency/license inventory, secret scanning, and reproducible build checks selected for the adopted stack.
-- **Unit tests:** request validation, authorization policy, state transitions, redaction, and rollback timer/state logic.
-- **Integration tests:** API to agent boundary, service adapters, package/config validation, persistence migrations, and audit output.
-- **System tests:** package install/upgrade/uninstall, service lifecycle, backup/restore, and behavior on each supported Debian release.
-- **Network lab tests:** virtual interfaces and isolated WAN/LAN; routing/DHCP/DNS/firewall behavior; management reachability; rollback under disconnect, crash, and power-loss simulation.
-- **Security tests:** authorization failures, injection/path traversal, CSRF/session boundaries, secret/log leakage, exposed listener checks, and dependency provenance.
-- **Localization/accessibility checks:** Khmer and English installer/UI strings, font rendering, keyboard navigation, and error readability.
+The current developer environment is Windows with Node.js 26.12.1, npm 11.20.0, Git Bash 5.3.20, and Vite 6.4.6. It was used for source changes, Git, frontend build/tests, and Bash syntax only. WSL lists stopped Ubuntu 2 and `docker-desktop` distributions; the Docker Engine API is unavailable. Neither provides an isolated Debian VM with a snapshot. No installation, Nginx/systemd configuration, service start, update, rollback, or real host inventory test was run on the DevPC.
 
-## Safety constraints
+## Permitted local checks and results
 
-Gateway and router integration tests must use an isolated lab or simulators, never an unintended production network. Tests must use synthetic credentials and network identifiers. Destructive tests require disposable systems and documented reset steps.
+| Check | Result |
+| --- | --- |
+| `npm.cmd test` | PASS — 19 frontend and static release/security contract tests |
+| `npm.cmd run typecheck` | PASS |
+| `npm.cmd run build` | PASS — Vite production bundle |
+| Git Bash `bash -n install.sh tests/installer-smoke.sh deploy/release-activate.sh` | PASS |
+| `git diff --check` | PASS |
+| `tests/installer-smoke.sh` | DEFERRED — help, invalid-command, and uninstalled-status checks pass; exit 77 occurs before symlink-dependent deployment cases |
+| Python backend unit/syntax/static checks | DEFERRED — no usable Python interpreter or pytest in this workspace |
+| ShellCheck | DEFERRED — unavailable |
+| Nginx/systemd syntax and behavior | DEFERRED — Linux integration tools are not run on the DevPC |
 
-## Release gates to define
+The release contract tests inspect source/configuration statically. They do not execute release switching or simulate operating-system service behavior.
 
-Set supported environment matrix, required test coverage for critical operations, security review gates, package/image signing, upgrade/rollback acceptance, and documentation checks before selecting CI tooling.
+## Mandatory isolated Debian gate
 
-## Debian installer baseline readiness checklist
+Run installation and integration tests only in a disposable Debian VM or machine with a separate OS/filesystem, isolated network, and recoverable pre-test snapshot. Do not substitute Windows, WSL, Docker Desktop on the DevPC, or a production host. Record Debian release/architecture, Node/npm/Python, Nginx/systemd versions, snapshot identifier, commands, observed output, exit codes, and current/previous SHAs. Restore the snapshot after destructive cases.
 
-Run this checklist only in a separate disposable Debian VM or test machine. Do not substitute the developer workstation or WSL. Before the VM exists, these items are preparation only; unchecked cases are not test results.
+| Scenario | Current result |
+| --- | --- |
+| Fresh install and reinstallation | DEFERRED |
+| Frontend production build | PASS (local build); HTTP availability on Nginx DEFERRED |
+| Python backend tests | DEFERRED |
+| Backend systemd startup and recovery | DEFERRED |
+| Nginx config, loopback listeners, reverse proxy, API connectivity | DEFERRED |
+| Live inventory accuracy on Debian | DEFERRED |
+| Demo mode behavior | PASS (mocked frontend tests) |
+| Live mode response validation, errors, timeout, and no demo fallback | PASS (mocked frontend tests); real backend flow DEFERRED |
+| System restart/recovery and bounded resource behavior | DEFERRED |
+| Unified frontend/backend update | DEFERRED |
+| Mocked activation/health-failure/automatic rollback suite | DEFERRED (symlink gate prevents execution on this filesystem) |
+| Manual rollback and failure recovery | DEFERRED |
+| Configuration and user-data preservation | DEFERRED (runtime integration); source paths are separate from release directories |
+| Release permissions and integrity | PASS (static contract checks); Debian filesystem/ownership verification DEFERRED |
+| Logs and journald retention | DEFERRED |
+| Public/LAN network exposure scan | DEFERRED (static templates bind loopback) |
+| Uninstall | N/A — no supported uninstall command |
 
-### Environment gate
+## Required release QA
 
-- [ ] Separate Debian guest OS and filesystem; no host system directories are mounted or shared.
-- [ ] VM network is isolated from production and the public Internet; repository access is explicitly arranged through a controlled test path.
-- [ ] Take a clean VM snapshot and record its identifier before testing.
-- [ ] Use disposable test data and a non-root operator account; retain console access for recovery.
-- [ ] Confirm no unrelated Nginx sites or services will be changed. The installer must use only its dedicated NOVYRA site.
-- [ ] Record Debian release, architecture, Node/npm versions, Nginx/systemd versions, and the starting repository commit.
-
-### Baseline test matrix
-
-For each case, record the command/setup, observed output, exit status, active release SHA before/after, and whether the VM was restored from snapshot.
-
-| Done | Scenario | Expected result |
-| --- | --- | --- |
-| [ ] | Initial frontend installation | Build succeeds; dedicated Nginx config passes `nginx -t`; site listens on loopback only. |
-| [ ] | Missing required dependency | Installer reports the missing tool and exits without package installation or deployment changes. |
-| [ ] | Unsupported Node version | Version check rejects it before build; active release remains unchanged. |
-| [ ] | Invalid repository remote or branch | Installer refuses to fetch/build/deploy. |
-| [ ] | Dirty checkout | Modified, staged, or untracked file is preserved and update is rejected. |
-| [ ] | Fast-forward update | New commit is built and activated; old release is retained. |
-| [ ] | Diverged or ahead local history | Update is rejected without reset, merge, or active release change. |
-| [ ] | npm/build failure | Candidate release is not activated; current release remains usable. |
-| [ ] | Invalid Nginx candidate config | `nginx -t` rejects it before switching the active pointer. |
-| [ ] | Release link activation | `current` points to the commit-marked release; `previous` records the prior release. |
-| [ ] | Manual rollback | `current` and `previous` swap to the prior valid release. |
-| [ ] | Nginx reload/start failure | Both release pointers return to their pre-operation targets. |
-| [ ] | Existing conflicting NOVYRA config | Installer refuses to overwrite it; unrelated site files remain byte-for-byte unchanged. |
-| [ ] | Status/help/invalid command | Output and exit codes match documented behavior and do not expose credentials. |
-| [ ] | POSIX symlink behavior | Create, read, atomically replace, and rollback links successfully on the guest filesystem. |
-
-### Completion gate
-
-- [ ] Capture and review actual output for every case; mark failures and skipped cases separately.
-- [ ] Restore the snapshot and confirm disposable test data is removed before repeating a destructive case.
-- [ ] Run ShellCheck in the Debian validation environment if available and resolve or record findings.
-- [ ] Do not expand installer deployment or claim Debian readiness until the baseline failure/recovery cases pass and the report records the evidence.
+Before approving a release, run frontend tests/typecheck/build, backend tests and Python static checks, ShellCheck and shell syntax, installer/release regression tests, Nginx/systemd verification, dependency/source provenance checks, and the full Debian matrix. Resolve all release-blocking failures, document any deferred result with its exact blocker, and do not mark a gate passed based on source inspection alone.

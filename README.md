@@ -1,51 +1,45 @@
 # NOVYRA Server
 
-NOVYRA Server is a planned Debian-based platform for administering servers and infrastructure. Its historical direction includes a future all-in-one installation ISO, Khmer and English support, a web Control Center, modular services, file sharing, application deployment, monitoring, backups, and network management.
+NOVYRA Server is a read-only server inventory Control Center prototype with a React/TypeScript frontend and a Python FastAPI backend. Khmer is the default UI language, with English translation data retained in the source.
 
-The repository now includes a **frontend-only Control Center prototype**. Khmer is the default interface language; the interface uses fictional sample data and does not connect to a server or perform privileged operations. The documents in [`docs/`](docs/README.md) describe the project boundaries, security posture, and milestones. Platform-wide technology choices remain proposals unless a decision record says otherwise.
+## Release status
 
-## Deployment profiles
+The project is **not release-ready**. `v1.0.0-rc.1` has not been published or approved. Frontend/backend installation, Nginx/systemd integration, real inventory collection, update, and rollback have not yet been validated on an isolated Debian VM. Do not install this software on a development workstation or production server. The installer and integration tests may be exercised only in a disposable Debian environment with a snapshot and isolated network.
 
-- **Standalone Server:** an existing router remains the Internet gateway; NOVYRA provides LAN services such as file sharing, applications, monitoring, and backups.
-- **Network Gateway:** NOVYRA may provide WAN/LAN configuration, DHCP, DNS, routing, NAT, firewall management, and network monitoring after explicit setup and safe recovery controls.
+## Current implementation
 
-The ISP router assistant is a future guided workflow. It must explain router and bridge modes, operate only with documented device-specific integrations, never infer ISP credentials or VLAN IDs, require confirmation before changes, and include a recovery plan.
+- Read-only Overview, System, Storage, Network, and Services views.
+- Explicit Demo and Live modes. Demo values are fictional; Live mode consumes validated API v1 responses and never silently falls back to Demo.
+- Seven read-only API endpoints under `/api/v1`; the backend binds to `127.0.0.1:8765`.
+- Installer source for commit-addressed frontend/backend releases, integrity checks, health probes, automatic recovery, and manual rollback.
+- Nginx and systemd templates bind the UI/API to loopback and use an unprivileged, sandboxed backend service.
+- No router/gateway management, NAT, firewall mutation, public administration, arbitrary shell, service-control API, or configuration mutation.
 
-## Current status
+The release mechanism is implemented but not proven in a Linux integration environment. Python dependencies are version-ranged rather than hash-locked, and source commits are not verified against an approved signing key. The API has no authentication; keep it loopback-only and do not expose it to a network.
 
-The prototype includes Khmer-localized Overview, System inventory, Storage, Network interfaces, and Services pages. Every view is read only; sample values are identified in the interface. There is no backend/API connection.
+## Frontend development
 
-### Run locally
-
-Requires Node.js and npm.
+Requires Node.js/npm compatible with [`package.json`](package.json). Run:
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-Check types and create a production build:
+Quality checks:
 
 ```sh
 npm run typecheck
+npm test
 npm run build
 ```
 
-See [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md), [`docs/API_DESIGN.md`](docs/API_DESIGN.md), [`TODO.md`](TODO.md), and [`report.md`](report.md) for implementation details and limitations.
+`npm test` uses Node.js built-in TypeScript stripping and therefore requires Node.js 22.6 or newer. The production build supports the Node.js ranges declared in `package.json`.
 
-The interface currently starts in Khmer. Localization keys and terminology conventions are documented in [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md).
+## Installation and operations
 
-### Deploy the frontend prototype
+The installer does not install OS packages. Its prerequisites, managed paths, and operator commands are documented in [installation](docs/INSTALLATION.md), [service management](docs/SERVICE_MANAGEMENT.md), [updating](docs/UPDATING.md), [rollback](docs/ROLLBACK.md), and [troubleshooting](docs/TROUBLESHOOTING.md). Use these instructions only inside the required disposable Debian test environment until the integration gate is passed.
 
-On a Debian-compatible server with Git, a supported Node.js/npm version, Nginx, and systemd installed:
+## Documentation
 
-```sh
-sudo ./install.sh install
-sudo ./install.sh status
-```
-
-The production site binds to `127.0.0.1:8088`; use an SSH tunnel for remote viewing. Updates use `sudo ./install.sh update`, and the previous release can be restored with `sudo ./install.sh rollback`. The installer does not install OS packages or expose a public management API. Read [installation](docs/INSTALLATION.md) before deploying.
-
-## Contributing
-
-Read [the project charter](docs/PROJECT_CHARTER.md), [architecture](docs/ARCHITECTURE.md), and [security model](docs/SECURITY.md) before proposing implementation. Avoid committing secrets, and include validation and rollback plans for privileged or network-affecting changes.
+Start with the [documentation index](docs/README.md), [architecture](docs/ARCHITECTURE.md), [API contract](docs/API_DESIGN.md), and [security model](docs/SECURITY_MODEL.md). Current implementation and test evidence are tracked in [`report.md`](report.md) and [`TODO.md`](TODO.md). The [changelog](CHANGELOG.md) distinguishes implemented work from release approval.

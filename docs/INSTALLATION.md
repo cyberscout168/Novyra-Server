@@ -6,9 +6,11 @@ The installer deploys one commit-addressed release containing the static Control
 
 Real install and integration validation is required in an isolated Debian VM/disposable machine with a separate OS, filesystem, isolated network, and recoverable snapshot. The current project report records that environment as unavailable, so this guide describes implementation behavior and is not evidence that installation passed.
 
+Do not install or integration-test NOVYRA on a DevPC or production host. Until the Debian gate passes, use the commands below only inside the required disposable Debian environment.
+
 ## Prerequisites
 
-Install through your normal trusted OS process: Git, Node.js/npm satisfying `package.json`, Python 3.11+, `python3-venv`, pip, Nginx, systemd, curl, util-linux (`flock`), and coreutils (`sha256sum`). The installer does not install packages. Backend Python dependencies are installed into a release-local virtual environment using the declared ranges in `pyproject.toml`; those ranges are not yet hash-locked, which remains a release risk.
+Install through your normal trusted OS process: Git, Node.js/npm satisfying `package.json`, Python 3.11+, `python3-venv`, pip, Nginx, systemd, curl, util-linux (`flock`), and coreutils (`sha256sum`). The installer does not install packages. Backend Python dependencies are installed into a release-local virtual environment using the declared ranges in `pyproject.toml`; pip's caller environment is cleared and the HTTPS PyPI index is selected, but the dependencies are not hash-locked and source commits are not signed/verified, which remain release risks.
 
 ## Install
 

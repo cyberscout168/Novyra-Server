@@ -344,3 +344,57 @@ Additional hardening:
 - Node release-contract and frontend tests, TypeScript checks/build, Bash syntax, and whitespace checks are run for this task; results are recorded in the consolidated QA section after Task 03.12 validation.
 - Python backend tests/syntax checks, ShellCheck, Nginx/systemd validation, exposed-listener checks, and Debian runtime behavior remain unverified in this Windows workspace. No host installation or privileged integration testing was performed.
 - Release readiness remains blocked by (1) unresolved signed-source/dependency-hash provenance and (2) mandatory isolated Debian installation/update/rollback validation.
+- Task 03.11 commit: `12679ead2d33caf1025b68857c36cf59941d1780` (`security: harden NOVYRA Server v1.0.0`).
+
+---
+
+# NOVYRA Server — Task 03.12 QA and documentation delivery
+
+## Documentation completed
+
+- Updated `README.md`, `CHANGELOG.md`, architecture/API/security/installer documentation, and the installation/update/rollback instructions to match the implemented unified frontend/backend design and its current limitations.
+- Added service-management and troubleshooting guides. Updated the testing strategy with current local results and the mandatory isolated Debian test matrix.
+- `v1.0.0-rc.1` release notes were not prepared because mandatory release gates have not passed. The changelog records the work under `Unreleased` and states that no release is approved.
+
+## Test environment and results
+
+- Environment: Windows DevPC; Node.js `v26.12.1`, npm `11.20.0`, Vite `6.4.6`, Git Bash/GNU Bash `5.3.20`.
+- `npm.cmd test`: PASS — 19 tests, including mocked frontend Demo/Live behavior and static release/security contracts.
+- `npm.cmd run typecheck`: PASS.
+- `npm.cmd run build`: PASS — production bundle created.
+- Bash syntax for `install.sh`, `tests/installer-smoke.sh`, and `deploy/release-activate.sh`: PASS.
+- Markdown relative-link scan over root and `docs/` Markdown: PASS.
+- `git diff --check`: PASS.
+- `tests/installer-smoke.sh`: PARTIAL / DEFERRED — help, invalid command, and status-before-install checks passed; it exits `77` before deployment/activation cases because this Windows filesystem cannot create/read POSIX symlinks.
+- Python backend tests and Python syntax/static checks: DEFERRED — no usable Python interpreter or pytest is available in this workspace.
+- ShellCheck: DEFERRED — unavailable.
+- Nginx/systemd validation, actual backend startup/collection, listener scan, install/update, health-failure recovery, and manual rollback: DEFERRED — they are Linux integration tests and no compliant isolated Debian environment is available.
+
+## End-to-end test matrix
+
+| Test | Result | Evidence or blocker |
+| --- | --- | --- |
+| Fresh installation | DEFERRED | No isolated Debian VM/disposable machine with snapshot and network isolation |
+| Frontend production availability via Nginx | DEFERRED | Production build passes; no Nginx host test |
+| Backend systemd startup | DEFERRED | No Debian/systemd runtime test |
+| Nginx reverse proxy and API connectivity | DEFERRED | No Debian/Nginx runtime test |
+| Live inventory accuracy | DEFERRED | No real Linux collector run |
+| Demo and Live mode behavior | PASS (mocked); DEFERRED (real API) | Frontend tests cover data separation, validation, errors, timeouts, and refresh |
+| Service restart and recovery | DEFERRED | No systemd runtime test |
+| Unified frontend/backend update | DEFERRED | Full mock suite blocked before symlink cases; no Debian target |
+| Health-check failure handling | PASS (static contract); DEFERRED (runtime) | Source regression check passes; installer mock health cases did not execute |
+| Automatic rollback | PASS (static contract); DEFERRED (runtime) | Recovery paths inspected; symlink-dependent runtime tests did not execute |
+| Manual rollback | DEFERRED | No Debian activation/rollback run |
+| Configuration and user-data preservation | PASS (static path separation); DEFERRED (runtime) | State/config directories are outside releases; no persistent app data is currently used |
+| Permissions and release integrity | PASS (static contract); DEFERRED (Debian filesystem) | Manifest/ownership/symlink checks reviewed; no Linux ownership test |
+| Logs and journald behavior | PASS (static redaction review); DEFERRED (host retention) | No Debian journald run or rotation policy installed |
+| Network exposure | PASS (static bind review); DEFERRED (port scan) | Templates bind both services to loopback; no Debian listener scan |
+| Reinstallation | DEFERRED | Not run |
+| Uninstall | N/A | No supported uninstall command |
+
+## Final status and unresolved risks
+
+- The isolated Debian environment is unavailable: WSL lists stopped Ubuntu 2 and `docker-desktop`; the Docker Engine API is not reachable. No Debian guest, isolated network, or recoverable snapshot was available. No NOVYRA install or integration test was performed on the DevPC.
+- Python runtime dependencies remain version ranges without a hash-locked artifact set. The installer uses a sanitized pip environment and HTTPS PyPI but does not verify signed source commits or package provenance. Obtain an approved signing/attestation trust anchor and generate/verify a reproducible dependency lock before production.
+- The API has no authentication and must remain loopback-only; there is no supported uninstall. The systemd, Nginx, collector permission, persistence, and recovery behavior must be validated on the target Debian release.
+- `v1.0.0-rc.1` release gates: **NOT PASSED**. No release notes, GitHub Release, or stable tag were created.

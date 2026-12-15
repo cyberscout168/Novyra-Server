@@ -2,7 +2,7 @@
 
 ## Status
 
-Historical broad project proposal. The first read-only backend slice is implemented in source under [Backend architecture](BACKEND_ARCHITECTURE.md) and follows the [API design](API_DESIGN.md). It has not been installed or validated on Debian.
+The broad platform remains a historical proposal. The current source implements a Khmer-first React Control Center, a read-only Python inventory API, and a unified release installer with loopback Nginx/systemd templates. It has not been installed or validated on an isolated Debian system, and is not release-ready.
 
 ## Proposed component boundaries
 
@@ -16,13 +16,13 @@ Historical broad project proposal. The first read-only backend slice is implemen
 
 ## Interaction shape
 
-For the initial read-only slice, the browser uses a same-origin Nginx path to a backend bound only to loopback. Typed routes call fixed read-only collectors; there is no privileged IPC or operation execution. Mutation workflows below remain future proposals and are not API v1 behavior.
+For the implemented read-only slice, the browser uses a same-origin Nginx path to a backend bound only to loopback. Typed routes call fixed read-only collectors; there is no privileged IPC or operation execution. Mutation workflows below remain future proposals and are not API v1 behavior.
 
 ```text
 Browser UI -> loopback Nginx -> read-only API -> inventory service -> fixed OS readers
 ```
 
-The initial backend technology and contract are recorded in ADR-0006 and the linked backend/API documents. Packaging and Debian support remain unverified.
+The backend technology and contract are recorded in ADR-0006 and the linked backend/API documents. Packaging, Nginx/systemd integration, and Debian support remain unverified.
 
 ## Future management API direction
 

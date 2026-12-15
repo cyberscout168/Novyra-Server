@@ -7,7 +7,7 @@ sudo ./install.sh rollback
 sudo ./install.sh status
 ```
 
-Rollback validates the target release marker, SHA-256 manifest (for unified releases), ownership, and permissions. It enters the Nginx maintenance guard, switches the pointer, restarts or disables the backend according to release type, and checks Nginx/frontend/API health. If activation or health fails, it attempts to restore both pointers and the previous service state and reports whether recovery checks passed.
+Rollback validates the target release marker, SHA-256 manifest (for unified releases), ownership, and permissions. It enters the Nginx maintenance guard, switches the pointer, restarts or disables the backend according to release type, and checks Nginx/frontend/API health. If activation or health fails, it attempts to restore both pointers and the previous service state and reports whether recovery checks passed. If the maintenance guard cannot be restored, pointer/service recovery still proceeds under the deployment lock, but transient mixed-version responses cannot be ruled out; treat that as a critical failure and verify the host before resuming service.
 
 The initial historical release is frontend-only and has no backend manifest. It may be restored as a legacy fallback; the backend unit is stopped and disabled, so Live API data is unavailable in that release. New unified releases can be rolled back to the retained legacy frontend until that release is no longer the previous pointer.
 

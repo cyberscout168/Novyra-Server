@@ -4,7 +4,7 @@
 
 The historical requirement is an eventual all-in-one Debian-based ISO with Khmer and English support. The installer, image composition, package set, and update mechanism are not yet selected.
 
-The current `install.sh` is a separate application deployment helper for the frontend prototype, not an OS installer. Its production behavior and paths are documented in [installation](INSTALLATION.md), [updating](UPDATING.md), and [rollback](ROLLBACK.md).
+The current `install.sh` is an application deployment helper, not an OS installer. It stages the React frontend and Python API together under one commit-addressed release. Its paths and operator commands are documented in [installation](INSTALLATION.md), [service management](SERVICE_MANAGEMENT.md), [updating](UPDATING.md), [rollback](ROLLBACK.md), and [troubleshooting](TROUBLESHOOTING.md). The helper and real service/recovery behavior have not yet passed isolated Debian validation.
 
 ## Foundation approach
 

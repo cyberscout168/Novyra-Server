@@ -44,6 +44,8 @@
 - [x] Task 03.11 source security/reliability audit, confirmed recovery fix, bounded API/proxy requests, pip environment isolation, service hardening, regression coverage, and residual-risk documentation.
 - [ ] Task 03.11 production supply-chain gate: approve a trusted source-signing key and generate/verify a reproducible Python dependency lock with artifact hashes; current repository has no authorized trust key or lock.
 - [ ] Task 03.11 run Python, Nginx, systemd, and real network-exposure checks in isolated Debian; no compliant target is available.
-- [ ] Task 03.12 complete QA matrix, finalize README/CHANGELOG/release notes and documentation, capture test evidence, and task commit.
+- [x] Task 03.12 update README/changelog, architecture/API/installation/operations/security/testing guidance, and add troubleshooting/service-management guides.
+- [x] Task 03.12 run available frontend, static release-contract, shell syntax, and whitespace checks; record exact outcomes and deferred cases in `report.md`.
+- [ ] Task 03.12 complete Python, ShellCheck, installer symlink-dependent, and isolated Debian end-to-end checks; blockers are recorded in `report.md`.
 - [ ] Push the authorized `main` branch after all task commits; verify GitHub remote HEAD and record the result.
 - [ ] `v1.0.0-rc.1` release gates: NOT PASSED while mandatory Debian integration and rollback validation remain deferred.
