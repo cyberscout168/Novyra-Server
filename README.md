@@ -2,7 +2,7 @@
 
 NOVYRA Server is a planned Debian-based platform for administering servers and infrastructure. Its historical direction includes a future all-in-one installation ISO, Khmer and English support, a web Control Center, modular services, file sharing, application deployment, monitoring, backups, and network management.
 
-The repository now includes a **frontend-only Control Center prototype**. It uses fictional sample data and does not connect to a server or perform privileged operations. The documents in [`docs/`](docs/README.md) describe the project boundaries, security posture, and milestones. Platform-wide technology choices remain proposals unless a decision record says otherwise.
+The repository now includes a **frontend-only Control Center prototype**. Khmer is the default interface language; the interface uses fictional sample data and does not connect to a server or perform privileged operations. The documents in [`docs/`](docs/README.md) describe the project boundaries, security posture, and milestones. Platform-wide technology choices remain proposals unless a decision record says otherwise.
 
 ## Deployment profiles
 
@@ -13,7 +13,7 @@ The ISP router assistant is a future guided workflow. It must explain router and
 
 ## Current status
 
-The prototype includes Overview, System inventory, Storage, Network interfaces, and Services pages. Every view is read only; sample values are identified in the interface. There is no backend/API connection.
+The prototype includes Khmer-localized Overview, System inventory, Storage, Network interfaces, and Services pages. Every view is read only; sample values are identified in the interface. There is no backend/API connection.
 
 ### Run locally
 
@@ -32,6 +32,8 @@ npm run build
 ```
 
 See [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md), [`docs/API_DESIGN.md`](docs/API_DESIGN.md), [`TODO.md`](TODO.md), and [`report.md`](report.md) for implementation details and limitations.
+
+The interface currently starts in Khmer. Localization keys and terminology conventions are documented in [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md).
 
 ### Deploy the frontend prototype
 

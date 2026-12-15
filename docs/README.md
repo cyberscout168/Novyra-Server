@@ -7,6 +7,7 @@
 | [Data model](DATA_MODEL.md) | Initial domain entities and relationships |
 | [API design](API_DESIGN.md) | Proposed future read-only management API |
 | [UI design](UI_DESIGN.md) | Control Center prototype structure and design system |
+| [Localization](LOCALIZATION.md) | Khmer default locale, translation keys, and terminology |
 | [Network gateway](NETWORK_GATEWAY.md) | Deployment modes and safe network changes |
 | [Security](SECURITY.md) | Threat boundaries and security requirements |
 | [Installer](INSTALLER.md) | Installation and recovery strategy |

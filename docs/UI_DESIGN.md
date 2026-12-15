@@ -24,7 +24,11 @@ Cards, tables, labels, status pills, progress meters, the utilization chart, and
 
 Domain types are in `src/types.ts`; all fictional values are in `src/data/demo.ts`. Presentation components receive typed values rather than embedding host details. The app shows a loading state before rendering the sample snapshot. Empty and error state components are available for a future data adapter; no real request or failure is simulated today.
 
-The persistent “Sample data”, “Read only”, and “No live host connection” labels clarify that this is a demo. Service statuses and the overview “running” indicator are explicitly marked sample values.
+The persistent Khmer equivalents of “Sample data”, “Read only”, and “No live host connection” clarify that this is a demo. Service statuses and the overview “running” indicator are explicitly marked sample values. Khmer is the default locale; visible labels are resolved from the typed dictionaries in `src/i18n.ts`.
+
+## Localization
+
+The full interface starts in Khmer, including page headings, navigation, metric labels, charts, table headers, sample descriptions, states, footer text, and accessibility labels. English strings remain available in the typed dictionary for a future locale selector. See [LOCALIZATION.md](LOCALIZATION.md) for editing and font guidance.
 
 ## Accessibility
 
@@ -32,4 +36,4 @@ Navigation is implemented with links, the mobile drawer uses labeled buttons, th
 
 ## Limitations
 
-No live metrics, polling, filtering, sorting, authentication, API calls, persistence, localization, graphs library, or service controls are implemented. The layout has not been inspected in a browser in this environment; validate the full responsive range in a browser before product use.
+No live metrics, polling, filtering, sorting, authentication, API calls, persistence, graph library, or service controls are implemented. Khmer rendering and responsive page widths were checked in Chrome at desktop and mobile sizes for this localization task; keyboard, screen-reader, and other operating-system/font review remain necessary before product use.

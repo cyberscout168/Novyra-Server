@@ -1,5 +1,5 @@
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Noto Sans Khmer', 'Khmer UI', 'Khmer OS System', Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: #f3f0fb;
   background: #100d1d;
   font-synthesis: none;
@@ -23,6 +23,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--bg); }
+:lang(km) { line-height: 1.55; -webkit-font-smoothing: auto; }
 button, a { font: inherit; }
 button { color: inherit; }
 a { color: inherit; text-decoration: none; }
@@ -50,6 +51,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--violet); outlin
 .main-nav { display: flex; flex-direction: column; gap: 4px; margin-top: 32px; }
 .nav-section-label { margin: 0 10px 9px; }
 .nav-link { position: relative; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 11px; border-radius: 8px; color: #938ba7; font-size: 12px; transition: background .15s, color .15s; }
+:lang(km) .nav-link { min-height: 44px; padding-top: 7px; padding-bottom: 7px; font-size: 13px; line-height: 1.5; white-space: normal; }
+:lang(km) .brand-copy small { font-size: 10px; letter-spacing: 0; white-space: nowrap; }
+:lang(km) .workspace-label, :lang(km) .nav-section-label, :lang(km) .eyebrow { letter-spacing: 0; }
+:lang(km) .version-sample { font-size: 9px; letter-spacing: 0; white-space: normal; text-align: center; }
+:lang(km) .sidebar-version div { min-width: 0; }
 .nav-link:hover { color: #ded7ef; background: rgba(255,255,255,.035); }
 .nav-link--active { background: linear-gradient(90deg, rgba(128,88,232,.19), rgba(128,88,232,.08)); color: #c9b9ff; }
 .nav-link--active svg { color: #b6a0ff; }
@@ -300,6 +306,38 @@ h1,h2,p { margin-top: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .page-footer { display: flex; justify-content: space-between; gap: 15px; margin-top: 23px; padding-top: 13px; border-top: 1px solid rgba(152,139,191,.08); color: #625c70; font-size: 8px; }
 .page-footer>span:last-child { display: flex; align-items: center; gap: 5px; }
+:lang(km) .page-heading h1 { line-height: 1.45; letter-spacing: 0; font-family: 'Noto Sans Khmer', 'Khmer UI', 'Khmer OS System', Manrope, 'DM Sans', sans-serif; }
+:lang(km) .page-heading p { font-size: 12px; line-height: 1.6; }
+:lang(km) .chart-time { font-size: 10px; line-height: 1.5; }
+:lang(km) .metric-top { font-size: 11px; line-height: 1.5; }
+:lang(km) .metric-caption { font-size: 10px; line-height: 1.55; }
+:lang(km) .panel-heading p, :lang(km) .info-item>span, :lang(km) .detail-grid>div>span { line-height: 1.55; }
+:lang(km) .safe-note span, :lang(km) .services-callout span { line-height: 1.65; }
+:lang(km) .sample-tag, :lang(km) .read-only-tag { white-space: normal; line-height: 1.5; }
+:lang(km) .topbar-crumb { min-width: 0; }
+:lang(km) .topbar-crumb strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:lang(km) .sidebar-note, :lang(km) .sidebar-version div span { font-size: 10px; line-height: 1.5; }
+:lang(km) .eyebrow, :lang(km) .sample-tag, :lang(km) .read-only-tag { font-size: 10px; }
+:lang(km) .sample-tag--compact { font-size: 9px; }
+:lang(km) .panel-heading h2 { font: 600 13px/1.5 'Noto Sans Khmer', 'Khmer UI', 'Khmer OS System', sans-serif; }
+:lang(km) .panel-heading p, :lang(km) .cpu-foot span, :lang(km) .cpu-foot strong,
+:lang(km) .memory-legend div:not(.memory-total), :lang(km) .memory-total,
+:lang(km) .memory-footer, :lang(km) .inventory-feature div span,
+:lang(km) .simple-device>div span, :lang(km) .device-type, :lang(km) .filesystem-pill,
+:lang(km) .category-pill, :lang(km) .graphics-empty strong, :lang(km) .graphics-empty>div:last-child span,
+:lang(km) .memory-summary span, :lang(km) .memory-summary small, :lang(km) .summary-card>span,
+:lang(km) .summary-card small, :lang(km) .volume-name span, :lang(km) .volume-capacity span,
+:lang(km) .safe-note strong, :lang(km) .safe-note div span,
+:lang(km) .network-summary>div:nth-child(2) span, :lang(km) .network-card-title>span,
+:lang(km) .traffic-row, :lang(km) .services-callout>div strong,
+:lang(km) .services-callout>div span, :lang(km) .service-summary-item>span,
+:lang(km) .data-table th, :lang(km) .data-table td, :lang(km) .service-name-cell div span { font-size: 10px; line-height: 1.55; }
+:lang(km) .status-pill, :lang(km) .sample-mini, :lang(km) .network-sample-badge { font-size: 9px; letter-spacing: 0; }
+:lang(km) .overview-bottom, :lang(km) .page-footer { font-size: 9px; line-height: 1.55; }
+:lang(km) .network-summary>div:nth-child(2) strong { font-size: 11px; line-height: 1.5; }
+:lang(km) .volume-usage-label { flex-wrap: wrap; align-items: flex-start; font-size: 10px; line-height: 1.55; }
+:lang(km) .service-summary-item { min-width: 90px; }
+:lang(km) .data-table { min-width: 540px; }
 .footer-dot { width: 4px; height: 4px; background: #a18cd9; box-shadow: none; }
 .nav-backdrop { display: none; }
 
@@ -367,6 +405,8 @@ h1,h2,p { margin-top: 0; }
   .services-callout>.sample-tag { margin-left: 41px; }
   .data-table th,.data-table td { padding-right: 9px; padding-left: 9px; }
   .page-footer { flex-direction: column; gap: 8px; }
+  :lang(km) .metric-card { min-height: 145px; }
+  :lang(km) .summary-card>span, :lang(km) .summary-card small { font-size: 9px; line-height: 1.5; }
 }
 @media (max-width: 380px) {
   .metric-grid { grid-template-columns: 1fr 1fr; }
@@ -377,6 +417,7 @@ h1,h2,p { margin-top: 0; }
   .memory-legend { min-width: 100px; }
   .filesystem-pill { display: none; }
   .device-type { display: none; }
+  :lang(km) .topbar-crumb>span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
