@@ -1,54 +1,48 @@
-# NOVYRA Server — Task 03.1 engineering report
+﻿# NOVYRA Server — Task 03.2 delivery report
 
-## Implementation overview
+## Repository and history
 
-Built a frontend-only, responsive NOVYRA Server Control Center prototype. The UI has no backend connection, server polling, host filesystem access, shell execution, or privileged actions. All host, metric, device, network, and service values are fictional and are marked as sample data.
+- Repository: `cyberscout168/Novyra-Server`, branch `main`.
+- Starting commit: `a91875e79c4e7b0a2f6a6dc2142621025cc59b98` (`docs: record Control Center delivery status`).
+- Existing commit history was preserved; this task adds ordinary commits on top of `main` and uses no history rewrite.
+- Original project README was updated in place; its project overview and earlier UI documentation links remain present.
 
-## UI modules completed
+## Changes
 
-- Overview: sample CPU, memory, storage, uptime, hardware, system, and network summaries.
-- System inventory: OS and kernel details, CPU, memory, storage inventory, and a clearly illustrative graphics entry.
-- Storage: device capacity, filesystem, used and available space, plus usage visualization; no destructive or mount actions.
-- Network: interface identity, MAC, sample address, type, state, link speed, and sample traffic; read only.
-- Services: sample name, description, state, category, and uptime; no service controls.
-- Functional sidebar/hash navigation and responsive mobile drawer; consistent page heading, demo, and read-only indicators.
+- Added `install.sh` with install, fast-forward update, rollback, status, and help commands.
+- Added dedicated loopback-only Nginx site template at `deploy/nginx/novyra-server.conf`.
+- Added mock smoke suite at `tests/installer-smoke.sh`.
+- Added operator guides: `docs/INSTALLATION.md`, `docs/UPDATING.md`, and `docs/ROLLBACK.md`.
+- Updated `README.md`, `TODO.md`, `docs/README.md`, `docs/INSTALLER.md`, and `docs/DECISIONS.md` to describe the current frontend deployment scope and provisional technology status.
+- Declared the existing Vite-compatible Node engine range in `package.json` and synchronized `package-lock.json`.
+- The installer deploys the existing static frontend only. It does not configure a router, firewall, public listener, TLS, or backend. It does not install OS packages automatically.
 
-## Technology and design decisions
+## Consistency and safety review
 
-- React 19, TypeScript 5.8, and Vite 6.4. The repository had no existing frontend or build stack. This selection is accepted only for this prototype; it does not finalize NOVYRA's platform stack.
-- Native hash navigation and CSS/SVG visualizations avoid separate router/chart dependencies.
-- Mock data is in `src/data/demo.ts`; models are in `src/types.ts`; the view is prepared for a typed future read-only adapter.
-- System font fallbacks avoid external font requests. Violet/dark surfaces use documented CSS design tokens.
+- The implemented deployment is a static UI served by Nginx. Backend, database, API, and gateway designs remain future/provisional choices.
+- Nginx binds to `127.0.0.1:8088` by default. Remote viewing is documented via an SSH tunnel; no automatic ISP router configuration or WAN exposure is attempted.
+- Bridge mode, routing, NAT, and port forwarding remain separate networking concepts and are not implemented by this task.
+- Updates reject dirty repositories and non-fast-forward history. Builds and Nginx syntax checks happen before release activation.
+- Release directories are retained. The current and previous release links are restored if the Nginx service action fails; a manual rollback command is documented.
+- Production release storage is root-owned and rejects group/world-writable permissions; the unprivileged build account writes to the checkout, not the release store.
+- Existing dedicated Nginx paths with unexpected content are not overwritten. No real host, router, firewall, or system service was changed during this task.
 
-## Files created or modified
+## Validation
 
-- Created: `.gitignore`, `index.html`, `package.json`, `package-lock.json`, `tsconfig.json`, `tsconfig.app.json`, `tsconfig.node.json`, `vite.config.ts`.
-- Created: `src/app/App.tsx`, `src/main.tsx`, `src/pages.tsx`, `src/types.ts`, `src/data/demo.ts`, shared UI/icon/chart components, and `src/styles.css`.
-- Updated: `README.md`, `TODO.md`, `docs/DECISIONS.md`.
-- Added: `docs/UI_DESIGN.md`, `docs/API_DESIGN.md`.
-- Replaced: this `report.md` with the Task 03.1 implementation and delivery report.
-
-## Validation results
-
-- `npm run typecheck`: passed.
-- `npm run build`: passed; Vite generated the production bundle.
-- `npm ls --depth=0`: installed dependency versions resolved successfully.
-- Local production preview served HTTP 200; its HTML and JS bundle loaded and contained the expected page/data labels.
-- No unit test or browser automation framework is configured. No browser executable/tool is available in this environment, so responsive behavior and browser-console errors were not visually inspected. Responsive breakpoints and mobile navigation were reviewed in source.
-- No application tests were fabricated. No host, router, firewall, or service operations were performed.
-- Credential-pattern scan found no matches in project source or documentation. The staged diff was reviewed and passed `git diff --cached --check`.
-
-## Known limitations
-
-No real host connection, API, authentication, polling, persistence, localization, search/sort, service controls, or configuration actions exist. Empty and error state components are present for a future adapter; the current static demo has no live request that can fail. Browser-based responsive and accessibility review remains necessary before product use.
+- `bash -n install.sh`: passed using Git Bash 5.3.20.
+- `bash -n tests/installer-smoke.sh`: passed using Git Bash 5.3.20.
+- Installer help, invalid-command exit handling, and status on an uninstalled test root: passed in the mock suite.
+- The full mock deployment suite was skipped (exit 77) because this Windows Git Bash filesystem cannot create and read POSIX symlinks reliably. Deployment, update, rollback, and reload-failure scenarios therefore remain unverified on this host.
+- ShellCheck is unavailable in this environment. No Debian host integration run was performed.
+- `git diff --check`: passed. Credential-pattern scan found no populated password, token, secret, or private-key assignments in the reviewed project source/docs. Markdown links in the touched docs were checked against repository paths; external links were not fetched.
 
 ## Git delivery
 
-- Base remote `main` was fetched before work and matched `bcddf63e91834111cbe55d1f2a34f6edba8885b2`.
-- Implementation commit: `cc6b7a8ca56886b066a2f7c43ca02210588d94a1` (`feat(ui): implement NOVYRA Server Control Center`).
-- Push status: successfully pushed without force. GitHub confirmed `main` at the implementation commit after the push.
-- No force push or history rewrite is planned.
+- Intended implementation commit: `feat(installer): add NOVYRA Server install and update workflow`.
+- Implementation commit hash: `da8427a687684b7a6b6da52c71eeed76d4aad0e7`.
+- Push status: implementation commit pushed to `origin/main` without force; GitHub confirmed the branch update from `a91875e` to `da8427a`.
 
-## Recommended next task
+## Remaining blockers and next task
 
-Review and approve the read-only API authentication and transport design, then implement a typed inventory adapter against a local-only backend contract. Keep mock mode visibly separate and do not add mutation operations in that task.
+- Run `tests/installer-smoke.sh` on Debian or another Linux filesystem with POSIX symlink support, then perform a staging-host review of Nginx and systemd behavior before production use.
+- Recommended next task: add a disposable Debian CI job that runs ShellCheck and the full mock installer suite, then document its results. Keep deployment loopback-only until a separately reviewed TLS and access-control design is approved.
