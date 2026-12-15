@@ -5,7 +5,8 @@ export interface ApiResource {
   unavailable_reason: string | null;
 }
 
-export interface ApiInventory extends ApiResource {
+export interface ApiInventory {
+  collection_status: CollectionStatus;
   collection_started_at: string;
   collection_finished_at: string;
   system: ApiSystem;
@@ -272,8 +273,9 @@ export function parseInventoryEnvelope(value: unknown): ApiInventoryEnvelope {
   const meta = record(envelope.meta);
   if (meta.api_version !== 'v1') return invalid();
   const data = record(envelope.data);
+  if (!STATUS.has(data.collection_status as CollectionStatus)) return invalid();
   const inventory: ApiInventory = {
-    ...resource(data),
+    collection_status: data.collection_status as CollectionStatus,
     collection_started_at: timestamp(data.collection_started_at),
     collection_finished_at: timestamp(data.collection_finished_at),
     system: parseSystem(data.system),
