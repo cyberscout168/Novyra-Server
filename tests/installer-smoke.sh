@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+IFS=$'\n\t'
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+PROJECT_DIR=$(cd -- "$SCRIPT_DIR/.." && pwd -P)
+BASH_BIN=${BASH:-bash}
+TEST_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/novyra-installer-tests.XXXXXX")
+REMOTE_DIR="$TEST_ROOT/origin.git"
+SEED_DIR="$TEST_ROOT/seed"
+MOCK_BIN="$TEST_ROOT/bin"
+INSTALL_ROOT="$TEST_ROOT/install"
+
+cleanup() {
+  case "$TEST_ROOT" in
+    "${TMPDIR:-/tmp}"/novyra-installer-tests.*) rm -rf -- "$TEST_ROOT" ;;
+    *) printf 'Refusing to remove unexpected test path: %s\n' "$TEST_ROOT" >&2; return 1 ;;
+  esac
+}
+trap cleanup EXIT
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+pass() { printf 'PASS: %s\n' "$*"; }
+
+expect_exit() {
+  local expected=$1 label=$2
+  shift 2
+  local output status
+  set +e
+  output=$("$BASH_BIN" "$PROJECT_DIR/install.sh" "$@" 2>&1)
+  status=$?
+  set -e
+  if [[ "$status" -ne "$expected" ]]; then
+    printf '%s\n' "$output" >&2
+    fail "$label: expected exit $expected, got $status"
+  fi
+  printf '%s\n' "$output"
+}
+
+export NOVYRA_TEST_MODE=1
+export NOVYRA_TEST_ROOT="$TEST_ROOT"
+export NOVYRA_TEST_OS_ID=debian
+export NOVYRA_TEST_ARCH=amd64
+export NOVYRA_BASE_DIR="$INSTALL_ROOT"
+export NOVYRA_NGINX_AVAILABLE_DIR="$TEST_ROOT/nginx/available"
+export NOVYRA_NGINX_ENABLED_DIR="$TEST_ROOT/nginx/enabled"
+export MOCK_LOG="$TEST_ROOT/mock-commands.log"
+export MOCK_NGINX_ACTIVE_FILE="$TEST_ROOT/nginx-active"
+export PATH="$MOCK_BIN:$PATH"
+
+mkdir -p "$MOCK_BIN" "$SEED_DIR" "$TEST_ROOT/nginx"
+
+cat > "$MOCK_BIN/npm" <<'MOCK_NPM'
+#!/usr/bin/env bash
+set -euo pipefail
+prefix=''
+while (($#)); do
+  if [[ "$1" == --prefix ]]; then prefix=$2; shift 2; else break; fi
+done
+action=${1:-}
+subaction=${2:-}
+printf 'npm %s %s\n' "$action" "$subaction" >> "$MOCK_LOG"
+if [[ "$action $subaction" == 'run build' && "${MOCK_NPM_FAIL_BUILD:-0}" == 1 ]]; then
+  printf 'mock build failure\n' >&2
+  exit 23
+fi
+if [[ "$action $subaction" == 'run build' ]]; then
+  sha=$(git -C "$prefix" rev-parse HEAD)
+  rm -rf -- "$prefix/dist"
+  mkdir -p "$prefix/dist/assets"
+  printf '<html><body>demo %s</body></html>\n' "$sha" > "$prefix/dist/index.html"
+  printf 'sample asset\n' > "$prefix/dist/assets/app.js"
+fi
+MOCK_NPM
+
+cat > "$MOCK_BIN/nginx" <<'MOCK_NGINX'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'nginx %s\n' "$*" >> "$MOCK_LOG"
+if [[ "${1:-}" == -t && "${MOCK_NGINX_FAIL_TEST:-0}" == 1 ]]; then
+  printf 'mock nginx config failure\n' >&2
+  exit 1
+fi
+MOCK_NGINX
+
+cat > "$MOCK_BIN/systemctl" <<'MOCK_SYSTEMCTL'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'systemctl %s\n' "$*" >> "$MOCK_LOG"
+case "${1:-}" in
+  is-active) [[ -f "$MOCK_NGINX_ACTIVE_FILE" ]] ;;
+  start) touch "$MOCK_NGINX_ACTIVE_FILE" ;;
+  reload)
+    if [[ "${MOCK_SYSTEMCTL_FAIL_RELOAD:-0}" == 1 ]]; then exit 1; fi
+    ;;
+  *) exit 2 ;;
+esac
+MOCK_SYSTEMCTL
+chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemctl"
+
+git init --bare --initial-branch=main "$REMOTE_DIR" >/dev/null
+git init --initial-branch=main "$SEED_DIR" >/dev/null
+git -C "$SEED_DIR" config user.name 'NOVYRA Installer Test'
+git -C "$SEED_DIR" config user.email 'installer-test@example.invalid'
+cp "$PROJECT_DIR/install.sh" "$SEED_DIR/install.sh"
+mkdir -p "$SEED_DIR/deploy/nginx"
+cp "$PROJECT_DIR/deploy/nginx/novyra-server.conf" "$SEED_DIR/deploy/nginx/novyra-server.conf"
+cat > "$SEED_DIR/package.json" <<'PACKAGE'
+{"name":"installer-fixture","private":true,"engines":{"node":"^18.0.0 || ^20.0.0 || >=22.0.0"},"scripts":{"typecheck":"true","build":"true"}}
+PACKAGE
+printf 'first commit\n' > "$SEED_DIR/sample.txt"
+git -C "$SEED_DIR" add .
+git -C "$SEED_DIR" commit -m 'fixture: initial release' >/dev/null
+git -C "$SEED_DIR" remote add origin "$REMOTE_DIR"
+git -C "$SEED_DIR" push -u origin main >/dev/null
+
+# Redirect only the installer's official URL to an isolated local bare fixture.
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0="url.$REMOTE_DIR.insteadOf"
+export GIT_CONFIG_VALUE_0='https://github.com/cyberscout168/Novyra-Server.git'
+
+expect_exit 0 'help' help >/dev/null
+pass 'help command'
+expect_exit 2 'invalid argument' not-a-command >/dev/null
+pass 'invalid argument exit code'
+status_before=$(expect_exit 0 'status before install' status)
+[[ "$status_before" == *'Active release: not installed'* ]] || fail 'status did not report an absent installation'
+pass 'status when not installed'
+
+mkdir "$TEST_ROOT/symlink-target"
+if ! ln -s symlink-target "$TEST_ROOT/symlink-probe" 2>/dev/null || [[ ! -L "$TEST_ROOT/symlink-probe" ]] || [[ "$(readlink "$TEST_ROOT/symlink-probe" 2>/dev/null || true)" != symlink-target ]]; then
+  printf 'SKIP: full deployment tests require POSIX symlink support; the current host shell/filesystem cannot create/read such links.\n' >&2
+  exit 77
+fi
+rm -f -- "$TEST_ROOT/symlink-probe"
+
+expect_exit 0 'install' install >/dev/null
+FIRST_SHA=$(git -C "$INSTALL_ROOT/repository" rev-parse HEAD)
+FIRST_LINK=$(readlink "$INSTALL_ROOT/current")
+[[ "$FIRST_LINK" == "releases/release-$FIRST_SHA" ]] || fail 'first install did not activate the built commit'
+[[ -f "$INSTALL_ROOT/releases/release-$FIRST_SHA/index.html" ]] || fail 'first release does not contain index.html'
+[[ -L "$TEST_ROOT/nginx/enabled/novyra-server.conf" ]] || fail 'dedicated Nginx site was not enabled'
+pass 'first-time clone, validation, build, release, Nginx test, and activation'
+
+printf 'second commit\n' >> "$SEED_DIR/sample.txt"
+git -C "$SEED_DIR" add sample.txt
+git -C "$SEED_DIR" commit -m 'fixture: second release' >/dev/null
+git -C "$SEED_DIR" push origin main >/dev/null
+SECOND_SHA=$(git -C "$SEED_DIR" rev-parse HEAD)
+
+printf 'local user work\n' > "$INSTALL_ROOT/repository/local-user-file.txt"
+before_dirty=$(readlink "$INSTALL_ROOT/current")
+expect_exit 5 'dirty working tree' update >/dev/null
+[[ "$(readlink "$INSTALL_ROOT/current")" == "$before_dirty" ]] || fail 'dirty-tree refusal changed the active release'
+rm -f -- "$INSTALL_ROOT/repository/local-user-file.txt"
+pass 'dirty working tree protection'
+
+export MOCK_NPM_FAIL_BUILD=1
+expect_exit 6 'failed build' update >/dev/null
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'failed build replaced the active release'
+unset MOCK_NPM_FAIL_BUILD
+pass 'build failure preserves the active release'
+
+export MOCK_NGINX_FAIL_TEST=1
+expect_exit 7 'nginx validation failure' update >/dev/null
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'Nginx validation failure replaced the active release'
+unset MOCK_NGINX_FAIL_TEST
+pass 'Nginx validation failure preserves the active release'
+
+expect_exit 0 'successful update' update >/dev/null
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$SECOND_SHA" ]] || fail 'successful update did not activate the remote commit'
+[[ -d "$INSTALL_ROOT/releases/release-$FIRST_SHA" ]] || fail 'previous release was not retained'
+pass 'fast-forward update and previous release retention'
+
+expect_exit 0 'rollback' rollback >/dev/null
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'rollback did not restore the previous release'
+pass 'rollback command'
+
+printf 'third commit\n' >> "$SEED_DIR/sample.txt"
+git -C "$SEED_DIR" add sample.txt
+git -C "$SEED_DIR" commit -m 'fixture: third release' >/dev/null
+git -C "$SEED_DIR" push origin main >/dev/null
+THIRD_SHA=$(git -C "$SEED_DIR" rev-parse HEAD)
+export MOCK_SYSTEMCTL_FAIL_RELOAD=1
+expect_exit 7 'reload failure' update >/dev/null
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'reload failure did not restore the prior release'
+unset MOCK_SYSTEMCTL_FAIL_RELOAD
+pass 'Nginx reload failure restores the prior release'
+
+# Create an unpushed local commit, then advance the remote on a different path.
+git -C "$INSTALL_ROOT/repository" config user.name 'NOVYRA Installer Test'
+git -C "$INSTALL_ROOT/repository" config user.email 'installer-test@example.invalid'
+printf 'local divergent commit\n' >> "$INSTALL_ROOT/repository/sample.txt"
+git -C "$INSTALL_ROOT/repository" add sample.txt
+git -C "$INSTALL_ROOT/repository" commit -m 'fixture: local divergence' >/dev/null
+printf 'remote divergent commit\n' >> "$SEED_DIR/sample.txt"
+git -C "$SEED_DIR" add sample.txt
+git -C "$SEED_DIR" commit -m 'fixture: remote divergence' >/dev/null
+git -C "$SEED_DIR" push origin main >/dev/null
+before_divergence=$(readlink "$INSTALL_ROOT/current")
+expect_exit 5 'diverged history' update >/dev/null
+[[ "$(readlink "$INSTALL_ROOT/current")" == "$before_divergence" ]] || fail 'diverged history changed active release'
+pass 'fast-forward-only divergence refusal'
+
+status_after=$(expect_exit 0 'status after install' status)
+[[ "$status_after" == *"$FIRST_SHA"* ]] || fail 'status did not report the active release'
+pass 'status of installed release'
+printf '\nAll installer smoke checks passed.\n'

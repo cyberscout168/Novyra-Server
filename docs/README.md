@@ -10,6 +10,9 @@
 | [Network gateway](NETWORK_GATEWAY.md) | Deployment modes and safe network changes |
 | [Security](SECURITY.md) | Threat boundaries and security requirements |
 | [Installer](INSTALLER.md) | Installation and recovery strategy |
+| [Frontend installation](INSTALLATION.md) | Install the current static UI prototype |
+| [Updating](UPDATING.md) | Fast-forward deployment behavior |
+| [Rollback](ROLLBACK.md) | Restore a retained frontend release |
 | [Roadmap](ROADMAP.md) | Incremental milestones |
 | [Decisions](DECISIONS.md) | Proposed and approved architecture records |
 | [Testing strategy](TESTING_STRATEGY.md) | Validation layers and test environments |

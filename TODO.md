@@ -20,6 +20,9 @@
 
 ## Later milestones
 
+- [x] Add a frontend-only Debian deployment helper with retained releases and explicit rollback.
+- [ ] Run the full mocked installer integration suite and ShellCheck on a Debian CI/VM host; this Windows workspace cannot create the required POSIX symlinks.
+
 - [ ] Prototype read-only inventory with an explicit privilege boundary.
 - [ ] Define configuration validation, audit events, and rollback contracts.
 - [ ] Prototype standalone-server installation and management access hardening.

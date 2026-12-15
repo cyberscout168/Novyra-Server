@@ -30,6 +30,13 @@ This index distinguishes proposals from approved choices. No stack decision has 
 - **Decision:** Implement this isolated UI prototype with React, TypeScript, and Vite. Use native hash navigation and CSS/SVG for the small set of interactions and visualizations; avoid a routing or chart dependency.
 - **Consequences:** This adds a Node-based development/build toolchain for the UI. It does not finalize the backend language, API, privileged agent, packaging, or platform-wide stack. Demo data remains in a separate typed module and is not fetched from a host.
 
+## ADR-0005: Deploy the frontend as retained static releases behind loopback Nginx
+
+- **Status:** Accepted for the frontend prototype deployment
+- **Context:** The repository contains only a static Vite frontend. It has no production backend or authenticated management API. Replacing a live release during an update would risk serving a broken build.
+- **Decision:** Build with the existing npm scripts as an unprivileged user, retain output in commit-named release directories, serve only the active release through a dedicated Nginx site bound to `127.0.0.1:8088`, and switch a `current` symlink only after build and Nginx validation pass. Keep a `previous` release pointer and never prune releases automatically.
+- **Consequences:** Local access or an administrator-created SSH tunnel is needed by default. Nginx domain exposure, HTTPS, package installation, and release cleanup remain explicit operator decisions. This does not establish a backend or a general-purpose system installer.
+
 ## Decisions awaiting evidence
 
 - UI framework; API implementation language; privileged agent language and IPC.

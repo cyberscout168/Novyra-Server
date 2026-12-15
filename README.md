@@ -33,6 +33,17 @@ npm run build
 
 See [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md), [`docs/API_DESIGN.md`](docs/API_DESIGN.md), [`TODO.md`](TODO.md), and [`report.md`](report.md) for implementation details and limitations.
 
+### Deploy the frontend prototype
+
+On a Debian-compatible server with Git, a supported Node.js/npm version, Nginx, and systemd installed:
+
+```sh
+sudo ./install.sh install
+sudo ./install.sh status
+```
+
+The production site binds to `127.0.0.1:8088`; use an SSH tunnel for remote viewing. Updates use `sudo ./install.sh update`, and the previous release can be restored with `sudo ./install.sh rollback`. The installer does not install OS packages or expose a public management API. Read [installation](docs/INSTALLATION.md) before deploying.
+
 ## Contributing
 
 Read [the project charter](docs/PROJECT_CHARTER.md), [architecture](docs/ARCHITECTURE.md), and [security model](docs/SECURITY.md) before proposing implementation. Avoid committing secrets, and include validation and rollback plans for privileged or network-affecting changes.

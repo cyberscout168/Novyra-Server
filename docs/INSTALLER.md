@@ -4,6 +4,8 @@
 
 The historical requirement is an eventual all-in-one Debian-based ISO with Khmer and English support. The installer, image composition, package set, and update mechanism are not yet selected.
 
+The current `install.sh` is a separate application deployment helper for the frontend prototype, not an OS installer. Its production behavior and paths are documented in [installation](INSTALLATION.md), [updating](UPDATING.md), and [rollback](ROLLBACK.md).
+
 ## Foundation approach
 
 - Begin with documented installation on a supported Debian base and a reproducible development/lab environment.
