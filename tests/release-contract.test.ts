@@ -49,10 +49,12 @@ test('bootstrap is restricted to Debian 13 amd64 and installs only missing packa
 });
 
 test('activation enters maintenance and restores both pointers after failure', () => {
+  assert.match(activation, /\[NOVYRA release\] ERROR \(phase=/);
+  assert.match(activation, /original activation exit status .* is preserved/);
   assert.match(activation, /write_maintenance/);
   assert.match(activation, /set_link "\$CURRENT_LINK" "\$NEW_TARGET"/);
   assert.match(activation, /recover_previous/);
-  assert.match(activation, /restore.*health checks passed/i);
+  assert.match(activation, /Automatic recovery succeeded; the previous release is healthy/i);
   assert.match(activation, /health_frontend_and_proxy/);
   assert.match(activation, /curl.*127\.0\.0\.1:8765/);
   assert.match(activation, /curl.*127\.0\.0\.1:8088/);
@@ -65,7 +67,7 @@ test('recovery restores pointers even when it cannot refresh maintenance mode', 
   const pointerRestore = recovery.indexOf('set_link "$CURRENT_LINK"');
   assert.ok(pointerRestore > 0);
   assert.doesNotMatch(recovery.slice(0, pointerRestore), /return 1/);
-  assert.match(recovery, /maintenance guard was unavailable/);
+  assert.match(recovery, /maintenance guard is unavailable/);
   assert.match(smoke, /MOCK_MKTEMP_FAIL_MAINTENANCE_ONCE/);
   assert.match(smoke, /maintenance-guard failure still restores prior release pointers/);
 });
@@ -86,10 +88,27 @@ test('service and reverse proxy retain loopback-only, unprivileged boundaries', 
   assert.match(installer, /PIP_INDEX_URL=https:\/\/pypi\.org\/simple/);
 });
 
-test('installer smoke harness includes build, Nginx, service, and dirty-tree failure paths', () => {
+test('installer logging and test-mode operations are isolated', () => {
+  assert.match(installer, /\/var\/log\/novyra/);
+  assert.match(installer, /tee -a -- "\$INSTALL_LOG"/);
+  assert.match(installer, /Test-mode installer lock escaped NOVYRA_TEST_ROOT/);
+  assert.match(installer, /requires an isolated \$mock_name mock inside NOVYRA_TEST_ROOT/);
+  assert.match(installer, /systemd-analyze verify "\$SYSTEMD_VERIFY_TEMP"/);
+  assert.match(smoke, /test helper refuses production lock paths/);
+  assert.match(smoke, /first-install failure deactivates the staged release/);
+});
+
+test('installer smoke harness exercises activation and recovery failure paths', () => {
   assert.match(smoke, /MOCK_NPM_FAIL_BUILD/);
+  assert.match(smoke, /MOCK_SYSTEMD_ANALYZE_FAIL/);
   assert.match(smoke, /MOCK_NGINX_FAIL_TEST/);
   assert.match(smoke, /MOCK_SYSTEMCTL_FAIL_RELOAD/);
+  assert.match(smoke, /MOCK_MV_FAIL_CURRENT_SWITCH/);
+  assert.match(smoke, /MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART_ALWAYS/);
+  assert.match(smoke, /MOCK_SYSTEMCTL_INTERRUPT_ON_RESTART/);
+  assert.match(smoke, /invalid release manifest/);
+  assert.match(smoke, /invalid release permissions/);
+  assert.match(smoke, /invalid virtual-environment symlink/);
   assert.match(smoke, /dirty working tree protection/);
   assert.match(smoke, /divergence refusal/);
   assert.match(smoke, /MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART/);

@@ -48,8 +48,9 @@ Backend output is structured JSON sent to journald. Review it with:
 ```sh
 sudo journalctl -u novyra-backend.service --since today
 sudo journalctl -u novyra-backend.service -n 100 --no-pager
+sudo tail -n 100 /var/log/novyra/installer.log
 ```
 
-Retention and rotation use the host's journald policy; the installer does not change it. Logs intentionally exclude request bodies, raw host inventory, paths, and exception text.
+Installer stdout and stderr are appended to `/var/log/novyra/installer.log` with root ownership and mode `0600`; errors include a timestamp, phase, line, exit status, and a redacted command. Backend retention and rotation use the host's journald policy; the installer does not change it. Backend logs intentionally exclude request bodies, raw host inventory, paths, and exception text.
 
 Remote access is not configured by NOVYRA. If an operator needs to view the UI remotely, use an approved SSH tunnel; do not bind either service to a LAN/public address or open firewall/router ports.

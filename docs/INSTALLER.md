@@ -4,7 +4,11 @@
 
 The historical requirement is an eventual all-in-one Debian-based ISO with Khmer and English support. The installer, image composition, package set, and update mechanism are not yet selected.
 
-The current `install.sh` is an application deployment helper, not an OS installer. It stages the React frontend and Python API together under one commit-addressed release. Its paths and operator commands are documented in [installation](INSTALLATION.md), [service management](SERVICE_MANAGEMENT.md), [updating](UPDATING.md), [rollback](ROLLBACK.md), and [troubleshooting](TROUBLESHOOTING.md). The helper and real service/recovery behavior have not yet passed isolated Debian validation.
+The current `install.sh` is an application deployment helper, not an OS installer. It stages the React frontend and Python API together under one commit-addressed release. The release helper validates the staged manifest, permissions, service unit, and Nginx configuration; enters maintenance; atomically switches the shared pointer; reloads systemd; restarts and checks the canonical `novyra-backend.service`; reloads Nginx; removes maintenance only after backend readiness; and performs final frontend/proxy health checks. On failure it preserves the original exit status, restores both pointers and service state, and keeps maintenance active if recovery is not verified. A failed first install has no fabricated previous pointer: it stops the backend and leaves the installation guarded.
+
+Installer output is appended to `/var/log/novyra/installer.log` with mode `0600` and phase/timestamp records. Release diagnostics use `[NOVYRA release] ERROR (phase=<phase>): ...` and include an exit code, source line, and redacted command. Test mode confines managed paths and both lock directories to `NOVYRA_TEST_ROOT`, and refuses to run unless Nginx, systemd, systemd-analyze, and curl resolve to non-symlink mocks in that root. These safeguards do not replace isolated Debian validation.
+
+The bootstrap targets Debian 13 (Trixie) amd64, Python 3.11+, and the Node.js ranges declared by `package.json` (`^18`, `^20`, or `>=22`). The helper and real service/recovery behavior have not yet passed isolated Debian validation.
 
 ## Foundation approach
 

@@ -61,3 +61,15 @@
 - [ ] Execute the Python manifest tests and installer failure-path harness in isolated Debian 13 amd64 with a recoverable snapshot.
 - [ ] Run bootstrap package preflight, missing-package install, idempotence, and failure cases in isolated Debian 13 amd64; no bootstrap or installer was run on the DevPC.
 - [ ] Complete Debian Nginx/systemd/API, update, and automatic/manual rollback validation; release gates remain NOT PASSED.
+
+## Release activation and recovery engineering fix
+
+- [x] Add phase, exit-status, line, and redacted-command diagnostics to the release helper; preserve the original failure status through automatic recovery and signal handling.
+- [x] Validate release integrity/permissions, systemd unit files, and Nginx configuration before switching; retain the shared pointer and maintenance guard through verified activation/recovery.
+- [x] Add persistent protected installer logs, explicit first-install recovery without a fake previous pointer, Nginx config restoration, and strict test-mode path/service/lock isolation.
+- [x] Add behavior-based installer cases for activation failures, rollback/recovery, interruptions, lock isolation, and `.venv/lib64` directory/symlink forms.
+- [x] Run available frontend tests/typecheck/build, shell syntax, diff checks, and the isolated lock-path probe; see the latest activation-fix entry in `report.md`.
+- [ ] Run the full mocked installer activation/rollback cases in an isolated Debian environment; Windows Git Bash exited 77 at the required POSIX symlink capability probe.
+- [ ] Run Python backend/manifest tests and ShellCheck; no usable Python/pytest or ShellCheck is installed on this workstation.
+- [ ] Run Debian 13 install/update/recovery integration tests with an isolated filesystem/network and snapshot; WSL/Docker do not provide a usable Debian guest here.
+- [ ] Identify the exact failed command from the reported VM incident if its original installer log can be recovered; the log was not saved, so current state alone is inconclusive.

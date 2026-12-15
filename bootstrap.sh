@@ -183,6 +183,7 @@ inspect_dependencies() {
   add_missing_package flock util-linux
   add_missing_package nginx nginx
   add_missing_package systemctl systemd
+  add_missing_package systemd-analyze systemd
   add_missing_package install coreutils
   add_missing_package mktemp coreutils
   add_missing_package readlink coreutils
@@ -228,7 +229,7 @@ check_python_requirement() {
 check_final_dependencies() {
   local command_name
   for command_name in \
-    git node npm python3 curl flock nginx systemctl install mktemp readlink stat sha256sum \
+    git node npm python3 curl flock nginx systemctl systemd-analyze install mktemp readlink stat sha256sum \
     chmod chown find runuser getent; do
     command -v "$command_name" >/dev/null 2>&1 ||
       fail "Required command is still missing after package setup: $command_name."

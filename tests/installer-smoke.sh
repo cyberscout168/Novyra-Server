@@ -11,6 +11,7 @@ SEED_DIR="$TEST_ROOT/seed"
 MOCK_BIN="$TEST_ROOT/bin"
 INSTALL_ROOT="$TEST_ROOT/install"
 REAL_MKTEMP=$(command -v mktemp)
+REAL_MV=$(command -v mv)
 REAL_PYTHON3=$(command -v python3 || true)
 
 cleanup() {
@@ -30,6 +31,31 @@ expect_exit() {
   local output status
   set +e
   output=$("$BASH_BIN" "$PROJECT_DIR/install.sh" "$@" 2>&1)
+  status=$?
+  set -e
+  if [[ "$status" -ne "$expected" ]]; then
+    printf '%s\n' "$output" >&2
+    fail "$label: expected exit $expected, got $status"
+  fi
+  printf '%s\n' "$output"
+}
+
+run_activation_helper() {
+  local sha=$1 lock_dir=${2:-"$TEST_ROOT/locks"}
+  NOVYRA_TEST_MODE=1 \
+    NOVYRA_TEST_ROOT="$TEST_ROOT" \
+    NOVYRA_RELEASE_EXPECTED_UID="$(id -u)" \
+    NOVYRA_LOCK_DIR="$lock_dir" \
+    NOVYRA_SYSTEMD_UNIT_FILE="$TEST_ROOT/systemd/novyra-backend.service" \
+    NOVYRA_SYSTEMD_VERIFY_FILE="$TEST_ROOT/systemd-verify/novyra-backend.service" \
+    "$BASH_BIN" "$INSTALL_ROOT/repository/deploy/release-activate.sh" "$INSTALL_ROOT" "$sha"
+}
+
+expect_helper_exit() {
+  local expected=$1 sha=$2 label=$3 lock_dir=${4:-"$TEST_ROOT/locks"}
+  local output status
+  set +e
+  output=$(run_activation_helper "$sha" "$lock_dir" 2>&1)
   status=$?
   set -e
   if [[ "$status" -ne "$expected" ]]; then
@@ -88,6 +114,16 @@ if [[ "${1:-}" == -t && "${MOCK_NGINX_FAIL_TEST:-0}" == 1 ]]; then
 fi
 MOCK_NGINX
 
+cat > "$MOCK_BIN/systemd-analyze" <<'MOCK_SYSTEMD_ANALYZE'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'systemd-analyze %s\n' "$*" >> "$MOCK_LOG"
+if [[ "${MOCK_SYSTEMD_ANALYZE_FAIL:-0}" == 1 ]]; then
+  printf 'mock systemd unit verification failure\n' >&2
+  exit 1
+fi
+MOCK_SYSTEMD_ANALYZE
+
 cat > "$MOCK_BIN/systemctl" <<'MOCK_SYSTEMCTL'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -111,6 +147,16 @@ case "$action" in
   start|restart)
     case "$unit" in
       novyra-backend.service)
+        if [[ "$action" == restart && "${MOCK_SYSTEMCTL_INTERRUPT_ON_RESTART:-0}" == 1 &&
+              ! -e "$MOCK_ROOT/systemctl-interrupted" ]]; then
+          touch "$MOCK_ROOT/systemctl-interrupted"
+          touch "$MOCK_BACKEND_ACTIVE_FILE"
+          kill -TERM "$PPID"
+          exit 0
+        fi
+        if [[ "$action" == restart && "${MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART_ALWAYS:-0}" == 1 ]]; then
+          exit 1
+        fi
         if [[ "$action" == restart && "${MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART:-0}" == 1 && ! -e "$MOCK_ROOT/backend-restart-failed" ]]; then
           touch "$MOCK_ROOT/backend-restart-failed"
           exit 1
@@ -134,6 +180,20 @@ case "$action" in
 esac
 MOCK_SYSTEMCTL
 
+cat > "$MOCK_BIN/mv" <<'MOCK_MV'
+#!/usr/bin/env bash
+set -euo pipefail
+destination=${@: -1}
+if [[ "$destination" == "$MOCK_BASE_DIR/current" &&
+      "${MOCK_MV_FAIL_CURRENT_SWITCH:-0}" == 1 &&
+      ! -e "$MOCK_ROOT/current-switch-failed" ]]; then
+  touch "$MOCK_ROOT/current-switch-failed"
+  printf 'mock atomic current pointer switch failure\n' >&2
+  exit 1
+fi
+exec "$REAL_MV" "$@"
+MOCK_MV
+
 cat > "$MOCK_BIN/python3" <<'MOCK_PYTHON'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -147,7 +207,11 @@ if [[ "${1:-}" == -c ]]; then
 elif [[ "${1:-}" == -m && "${2:-}" == venv ]]; then
   if [[ "${3:-}" == --copies ]]; then venv_dir=$4; else venv_dir=$3; fi
   mkdir -p "$venv_dir/bin" "$venv_dir/lib"
-  ln -s lib "$venv_dir/lib64"
+  if [[ "${MOCK_VENV_LIB64_TYPE:-symlink}" == directory ]]; then
+    mkdir "$venv_dir/lib64"
+  else
+    ln -s lib "$venv_dir/lib64"
+  fi
   cat > "$venv_dir/bin/python" <<'VENV_PYTHON'
 #!/usr/bin/env bash
 exit 0
@@ -190,9 +254,24 @@ if [[ "${1:-}" == "$MOCK_BASE_DIR/.maintenance.tmp.XXXXXX" ]]; then
 fi
 exec "$REAL_MKTEMP" "$@"
 MOCK_MKTEMP
-chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemctl" "$MOCK_BIN/python3" "$MOCK_BIN/curl" "$MOCK_BIN/mktemp"
+chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemd-analyze" "$MOCK_BIN/systemctl" "$MOCK_BIN/mv" "$MOCK_BIN/python3" "$MOCK_BIN/curl" "$MOCK_BIN/mktemp"
 export MOCK_ROOT="$TEST_ROOT"
 export REAL_MKTEMP
+export REAL_MV
+
+set +e
+isolation_output=$(NOVYRA_TEST_MODE=1 \
+  NOVYRA_TEST_ROOT="$TEST_ROOT" \
+  NOVYRA_LOCK_DIR=/run/lock \
+  PATH="$PATH" \
+  "$BASH_BIN" "$PROJECT_DIR/deploy/release-activate.sh" "$TEST_ROOT/no-release" "$(printf 'a%.0s' {1..40})" 2>&1)
+isolation_status=$?
+set -e
+[[ "$isolation_status" -eq 1 &&
+   "$isolation_output" == *'phase=test-isolation'* &&
+   "$isolation_output" == *'must be NOVYRA_TEST_ROOT/locks'* ]] ||
+  fail 'release helper did not refuse a production lock directory in test mode'
+pass 'test mode rejects production lock paths before touching managed state'
 
 git init --bare --initial-branch=main "$REMOTE_DIR" >/dev/null
 git init --initial-branch=main "$SEED_DIR" >/dev/null
@@ -236,6 +315,24 @@ if ! ln -s symlink-target "$TEST_ROOT/symlink-probe" 2>/dev/null || [[ ! -L "$TE
 fi
 rm -f -- "$TEST_ROOT/symlink-probe"
 
+mkdir "$TEST_ROOT/unsafe-base-target"
+ln -s unsafe-base-target "$TEST_ROOT/unsafe-base"
+set +e
+symlink_isolation_output=$(NOVYRA_TEST_MODE=1 \
+  NOVYRA_TEST_ROOT="$TEST_ROOT" \
+  NOVYRA_LOCK_DIR="$TEST_ROOT/locks" \
+  PATH="$PATH" \
+  "$BASH_BIN" "$PROJECT_DIR/deploy/release-activate.sh" "$TEST_ROOT/unsafe-base" "$(printf 'a%.0s' {1..40})" 2>&1)
+symlink_isolation_status=$?
+set -e
+[[ "$symlink_isolation_status" -eq 1 &&
+   "$symlink_isolation_output" == *'phase=test-isolation'* &&
+   "$symlink_isolation_output" == *'contains a symlink component'* ]] ||
+  fail 'test helper followed a base-directory symlink'
+[[ ! -e "$TEST_ROOT/unsafe-base-target/locks" ]] ||
+  fail 'test helper wrote a deployment lock through a base-directory symlink'
+pass 'test mode rejects symlinked base paths before touching managed state'
+
 expect_exit 0 'install' install >/dev/null
 FIRST_SHA=$(git -C "$INSTALL_ROOT/repository" rev-parse HEAD)
 FIRST_LINK=$(readlink "$INSTALL_ROOT/current")
@@ -243,7 +340,112 @@ FIRST_LINK=$(readlink "$INSTALL_ROOT/current")
 [[ -f "$INSTALL_ROOT/releases/release-$FIRST_SHA/index.html" ]] || fail 'first release does not contain index.html'
 [[ -L "$INSTALL_ROOT/releases/release-$FIRST_SHA/.venv/lib64" ]] || fail 'release-local venv did not preserve its contained lib64 alias'
 [[ -L "$TEST_ROOT/nginx/enabled/novyra-server.conf" ]] || fail 'dedicated Nginx site was not enabled'
+[[ -f "$TEST_ROOT/logs/installer.log" ]] || fail 'installer did not create its persistent test log'
+grep -Eq '^\[[0-9T:+-]+\] \[NOVYRA\] INFO \[phase=' "$TEST_ROOT/logs/installer.log" ||
+  fail 'installer log did not contain timestamped phases'
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *)
+    [[ "$(stat -c '%a' "$TEST_ROOT/logs/installer.log")" == 600 ]] ||
+      fail 'installer log permissions are not private'
+    ;;
+esac
+[[ -f "$INSTALL_ROOT/.installer.lock" && -f "$TEST_ROOT/locks/novyra-server-deploy.lock" ]] ||
+  fail 'installer/helper locks were not contained in the test root'
+mkdir "$TEST_ROOT/systemd-verify"
+cp "$TEST_ROOT/systemd/novyra-backend.service" "$TEST_ROOT/systemd-verify/novyra-backend.service"
 pass 'first-time clone, contained venv symlink validation, build, release, Nginx test, and activation'
+
+lock_escape=$(expect_helper_exit 1 "$FIRST_SHA" 'test lock isolation' /run/lock)
+[[ "$lock_escape" == *'phase=test-isolation'* &&
+   "$lock_escape" == *'must be NOVYRA_TEST_ROOT/locks'* ]] ||
+  fail 'test helper did not refuse an out-of-root lock directory'
+pass 'test helper refuses production lock paths'
+
+saved_unit="$TEST_ROOT/saved-backend.service"
+cp "$TEST_ROOT/systemd/novyra-backend.service" "$saved_unit"
+rm -f "$TEST_ROOT/systemd/novyra-backend.service"
+missing_unit=$(expect_helper_exit 1 "$FIRST_SHA" 'missing backend systemd unit')
+[[ "$missing_unit" == *'phase=systemd-validation'* && "$missing_unit" == *'missing or unsafe'* ]] ||
+  fail 'missing backend service unit was not reported in the systemd validation phase'
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'missing service unit changed the current release'
+mv "$saved_unit" "$TEST_ROOT/systemd/novyra-backend.service"
+pass 'missing backend unit fails before release activation'
+
+export MOCK_NGINX_FAIL_TEST=1
+helper_nginx_failure=$(expect_helper_exit 1 "$FIRST_SHA" 'activation Nginx configuration failure')
+[[ "$helper_nginx_failure" == *'phase=nginx-validation'* &&
+   "$helper_nginx_failure" == *'command="nginx -t"'* ]] ||
+  fail 'activation did not report the exact Nginx validation failure'
+unset MOCK_NGINX_FAIL_TEST
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'Nginx configuration validation changed the active release'
+pass 'activation validates Nginx before changing the current pointer'
+
+release_dir="$INSTALL_ROOT/releases/release-$FIRST_SHA"
+chmod 0755 "$release_dir"
+cp "$release_dir/.release-manifest.json" "$TEST_ROOT/original-manifest.json"
+printf 'invalid\n' >> "$release_dir/.release-manifest.json"
+chmod 0555 "$release_dir"
+invalid_manifest=$(expect_helper_exit 1 "$FIRST_SHA" 'invalid release manifest')
+[[ "$invalid_manifest" == *'phase=release-validation'* ]] ||
+  fail 'invalid release manifest did not report release-validation phase'
+chmod 0755 "$release_dir"
+cp "$TEST_ROOT/original-manifest.json" "$release_dir/.release-manifest.json"
+chmod 0644 "$release_dir/.release-manifest.json"
+chmod 0555 "$release_dir"
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'invalid manifest test changed the current release'
+pass 'invalid manifest is rejected before activation'
+
+chmod 0666 "$release_dir/backend/app/main.py"
+invalid_permissions=$(expect_helper_exit 1 "$FIRST_SHA" 'invalid release permissions')
+[[ "$invalid_permissions" == *'phase=release-validation'* ]] ||
+  fail 'invalid release permissions did not report release-validation phase'
+chmod 0644 "$release_dir/backend/app/main.py"
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'invalid permissions test changed the current release'
+pass 'invalid release permissions are rejected before activation'
+
+chmod 0755 "$release_dir"
+rm -f "$release_dir/.venv/lib64"
+ln -s /etc/passwd "$release_dir/.venv/lib64"
+chmod 0555 "$release_dir"
+invalid_symlink=$(expect_helper_exit 1 "$FIRST_SHA" 'invalid virtual-environment symlink')
+[[ "$invalid_symlink" == *'phase=release-validation'* ]] ||
+  fail 'invalid symlink did not report release-validation phase'
+chmod 0755 "$release_dir"
+rm -f "$release_dir/.venv/lib64"
+ln -s lib "$release_dir/.venv/lib64"
+chmod 0555 "$release_dir"
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'invalid symlink test changed the current release'
+pass 'escaping symlink is rejected while contained venv symlinks remain valid'
+
+FIRST_FAILURE_ROOT="$TEST_ROOT/first-failure"
+mkdir -p "$FIRST_FAILURE_ROOT"
+rm -f "$MOCK_BACKEND_ACTIVE_FILE" "$MOCK_ROOT/backend-restart-failed"
+set +e
+first_failure_output=$(NOVYRA_BASE_DIR="$FIRST_FAILURE_ROOT/install" \
+  NOVYRA_NGINX_AVAILABLE_DIR="$FIRST_FAILURE_ROOT/nginx/available" \
+  NOVYRA_NGINX_ENABLED_DIR="$FIRST_FAILURE_ROOT/nginx/enabled" \
+  NOVYRA_SYSTEMD_UNIT_DIR="$FIRST_FAILURE_ROOT/systemd" \
+  MOCK_BASE_DIR="$FIRST_FAILURE_ROOT/install" \
+  MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART=1 \
+  "$BASH_BIN" "$PROJECT_DIR/install.sh" install 2>&1)
+first_failure_status=$?
+set -e
+[[ "$first_failure_status" -eq 7 ]] || fail "first-install activation failure expected exit 7, got $first_failure_status"
+[[ ! -e "$FIRST_FAILURE_ROOT/install/current" && ! -L "$FIRST_FAILURE_ROOT/install/current" ]] ||
+  fail 'failed first install left a current release pointer'
+[[ ! -e "$FIRST_FAILURE_ROOT/install/previous" && ! -L "$FIRST_FAILURE_ROOT/install/previous" ]] ||
+  fail 'failed first install created a fake previous release pointer'
+[[ -f "$FIRST_FAILURE_ROOT/install/.maintenance" ]] ||
+  fail 'failed first install removed maintenance without a known-good release'
+[[ "$first_failure_output" == *'no previous release exists and maintenance remains active'* ]] ||
+  fail 'first-install recovery result was not reported'
+pass 'first-install failure deactivates the staged release without a fake previous pointer'
 
 printf 'second commit\n' >> "$SEED_DIR/sample.txt"
 git -C "$SEED_DIR" add sample.txt
@@ -264,39 +466,88 @@ expect_exit 6 'failed build' update >/dev/null
 unset MOCK_NPM_FAIL_BUILD
 pass 'build failure preserves the active release'
 
+export MOCK_SYSTEMD_ANALYZE_FAIL=1
+export MOCK_VENV_LIB64_TYPE=directory
+unit_failure=$(expect_exit 7 'systemd unit verification failure' update)
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'systemd unit verification failure changed the active release'
+[[ "$unit_failure" == *'systemd-analyze rejected the staged backend service unit'* ]] ||
+  fail 'systemd unit verification failure was not explicit'
+unset MOCK_SYSTEMD_ANALYZE_FAIL
+pass 'systemd unit validation failure preserves the active release'
+
 export MOCK_NGINX_FAIL_TEST=1
 expect_exit 7 'nginx validation failure' update >/dev/null
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'Nginx validation failure replaced the active release'
 unset MOCK_NGINX_FAIL_TEST
 pass 'Nginx validation failure preserves the active release'
 
+export MOCK_MV_FAIL_CURRENT_SWITCH=1
+pointer_failure=$(expect_exit 7 'current pointer switch failure' update)
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'current pointer switch failure did not preserve the prior release'
+[[ "$pointer_failure" == *'phase=pointer-switch'* &&
+   "$pointer_failure" == *'Automatic recovery succeeded'* ]] ||
+  fail 'current pointer switch failure or recovery result was not diagnosed'
+unset MOCK_MV_FAIL_CURRENT_SWITCH
+pass 'atomic current-pointer switch failure recovers the prior release'
+
 export MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART=1
 restart_failure=$(expect_exit 7 'backend restart failure' update)
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'backend restart failure did not restore the prior release'
-[[ "$restart_failure" == *'Previous release restored and health checks passed.'* ]] || fail 'backend restart failure recovery was not reported healthy'
+[[ "$restart_failure" == *'Automatic recovery succeeded; the previous release is healthy.'* ]] ||
+  fail 'backend restart failure recovery was not reported healthy'
 unset MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART
 pass 'backend restart failure restores the prior release'
+
+export MOCK_SYSTEMCTL_INTERRUPT_ON_RESTART=1
+interrupted_activation=$(expect_exit 7 'interrupted activation' update)
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'interrupted activation did not restore the prior release'
+[[ "$interrupted_activation" == *'activation interrupted by SIGTERM'* &&
+   "$interrupted_activation" == *'Automatic recovery succeeded'* ]] ||
+  fail 'interrupted activation or recovery was not diagnosed'
+unset MOCK_SYSTEMCTL_INTERRUPT_ON_RESTART
+pass 'SIGTERM during activation triggers recovery and preserves the original interruption'
 
 export MOCK_CURL_FAIL_HEALTH=1
 health_failure=$(expect_exit 7 'backend health failure' update)
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'backend health failure did not restore the prior release'
-[[ "$health_failure" == *'Previous release restored and health checks passed.'* ]] || fail 'backend health failure recovery was not reported healthy'
+[[ "$health_failure" == *'Automatic recovery succeeded; the previous release is healthy.'* ]] ||
+  fail 'backend health failure recovery was not reported healthy'
 unset MOCK_CURL_FAIL_HEALTH
 pass 'health-check failure restores the prior release'
+
+export MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART_ALWAYS=1
+recovery_failure=$(expect_exit 7 'automatic recovery failure' update)
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'recovery failure did not restore the prior release pointer'
+[[ "$recovery_failure" == *'phase=recovery'* &&
+   "$recovery_failure" == *'recovery is incomplete'* &&
+   "$recovery_failure" == *'original activation exit status 1 is preserved'* ]] ||
+  fail 'recovery failure was not reported clearly'
+unset MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART_ALWAYS
+pass 'automatic recovery failures are reported without replacing the original nonzero result'
 
 rm -f -- "$MOCK_ROOT/maintenance-created" "$MOCK_ROOT/maintenance-failed"
 export MOCK_CURL_FAIL_FRONTEND=1
 export MOCK_MKTEMP_FAIL_MAINTENANCE_ONCE=1
 guard_failure=$(expect_exit 7 'maintenance refresh failure during recovery' update)
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'maintenance refresh failure prevented pointer restoration'
-[[ "$guard_failure" == *'prior release pointers and service were restored, but the maintenance guard was unavailable'* ]] || fail 'maintenance refresh failure recovery result was not reported'
+[[ "$guard_failure" == *'maintenance guard is unavailable'* &&
+   "$guard_failure" == *'recovery is incomplete'* ]] ||
+  fail 'maintenance refresh failure was not reported as an incomplete recovery'
 unset MOCK_CURL_FAIL_FRONTEND MOCK_MKTEMP_FAIL_MAINTENANCE_ONCE
 pass 'maintenance-guard failure still restores prior release pointers'
 
 expect_exit 0 'successful update' update >/dev/null
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$SECOND_SHA" ]] || fail 'successful update did not activate the remote commit'
 [[ -d "$INSTALL_ROOT/releases/release-$FIRST_SHA" ]] || fail 'previous release was not retained'
-pass 'fast-forward update and previous release retention'
+[[ -d "$INSTALL_ROOT/releases/release-$SECOND_SHA/.venv/lib64" &&
+   ! -L "$INSTALL_ROOT/releases/release-$SECOND_SHA/.venv/lib64" ]] ||
+  fail 'virtual-environment lib64 directory was not accepted'
+unset MOCK_VENV_LIB64_TYPE
+pass 'fast-forward update, previous release retention, and venv lib64 directory validation'
 
 expect_exit 0 'rollback' rollback >/dev/null
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'rollback did not restore the previous release'
@@ -310,7 +561,8 @@ THIRD_SHA=$(git -C "$SEED_DIR" rev-parse HEAD)
 export MOCK_SYSTEMCTL_FAIL_RELOAD=1
 reload_failure=$(expect_exit 7 'reload failure' update)
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'reload failure did not restore the prior release'
-[[ "$reload_failure" == *'Previous release restored and health checks passed.'* ]] || fail 'reload failure recovery was not reported healthy'
+[[ "$reload_failure" == *'Automatic recovery succeeded; the previous release is healthy.'* ]] ||
+  fail 'reload failure recovery was not reported healthy'
 unset MOCK_SYSTEMCTL_FAIL_RELOAD
 pass 'Nginx reload failure restores the prior release'
 

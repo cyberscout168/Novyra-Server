@@ -18,6 +18,7 @@ This changelog records repository changes. It does not imply that a release has 
 - Restricted API and UI listeners to loopback, bounded backend request concurrency/size/timeouts, and hardened the DynamicUser systemd unit.
 - Sanitized pip's environment and fixed its package index to HTTPS PyPI.
 - Fixed automatic release recovery so a maintenance-marker refresh failure does not prevent pointer restoration.
+- Added phase-specific release activation diagnostics, isolated test-mode service/lock boundaries, staged systemd verification, persistent installer logs, and first-install/recovery failure coverage.
 - Python dependencies are not hash-locked and signed source provenance is not configured. Debian integration, service behavior, and rollback remain unverified; this repository is not release-ready.
 
 ### Release status

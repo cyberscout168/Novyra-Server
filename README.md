@@ -15,7 +15,7 @@ The project is **not release-ready**. `v1.0.0-rc.1` has not been published or ap
 - Nginx and systemd templates bind the UI/API to loopback and use an unprivileged, sandboxed backend service.
 - No router/gateway management, NAT, firewall mutation, public administration, arbitrary shell, service-control API, or configuration mutation.
 
-The release mechanism is implemented but not proven in a Linux integration environment. Python dependencies are version-ranged rather than hash-locked, and source commits are not verified against an approved signing key. The API has no authentication; keep it loopback-only and do not expose it to a network.
+The release mechanism is implemented but not proven in a Linux integration environment. Activation errors now identify the phase, exit status, source line, and a redacted command; installer output is captured in a protected persistent log. Python dependencies are version-ranged rather than hash-locked, and source commits are not verified against an approved signing key. The API has no authentication; keep it loopback-only and do not expose it to a network.
 
 ## Frontend development
 
@@ -34,7 +34,7 @@ npm test
 npm run build
 ```
 
-`npm test` uses Node.js built-in TypeScript stripping and therefore requires Node.js 22.6 or newer. The production build supports the Node.js ranges declared in `package.json`.
+`npm test` uses Node.js built-in TypeScript stripping and therefore requires Node.js 22.6 or newer. The installer accepts the production ranges declared in `package.json` (`^18`, `^20`, or `>=22`); the bootstrap is limited to Debian 13 (Trixie) amd64.
 
 ## Installation and operations
 

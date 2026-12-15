@@ -55,6 +55,16 @@ def test_accepts_contained_relative_venv_alias_and_verifies_manifest(tmp_path):
     _verify(root)
 
 
+def test_accepts_venv_lib64_as_a_real_directory(tmp_path):
+    root = tmp_path / "release"
+    root.mkdir()
+    _release_tree(root, venv_symlink=False)
+    (root / ".venv" / "lib64").mkdir()
+    _prepare(root)
+
+    _verify(root)
+
+
 def test_rejects_symlink_outside_virtual_environment(tmp_path):
     root = tmp_path / "release"
     root.mkdir()

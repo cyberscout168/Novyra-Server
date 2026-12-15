@@ -19,6 +19,14 @@ Python dependency versions are not hash-locked. Do not treat successful dependen
 
 Check `sudo nginx -t`, `sudo systemctl status nginx.service`, and `sudo ./install.sh status`. The site is loopback-only at `127.0.0.1:8088`. A `503` during activation can mean the maintenance guard is intentionally active. Do not remove `/opt/novyra-server/.maintenance` while an install/update/rollback may still be running.
 
+For an installer failure, first preserve and read `/var/log/novyra/installer.log`:
+
+```sh
+sudo tail -n 200 /var/log/novyra/installer.log
+```
+
+The release helper reports a phase, exit code, source line, and redacted command. The exact command from the earlier failed Debian run cannot be recovered if its installer log was not saved; do not infer a single cause from the release directory or missing symlinks alone.
+
 If a customized NOVYRA Nginx file is detected, the installer refuses to overwrite it. Inspect the active configuration and preserved `.legacy-backup`; do not replace customized files automatically.
 
 ## Backend/API unavailable
@@ -35,7 +43,7 @@ The service uses a dynamic unprivileged user and strict systemd sandboxing. Miss
 
 ## Failed update or rollback
 
-1. Stop further update attempts and preserve all release directories and both pointers.
+1. Stop further update attempts and preserve the installer log, all release directories, and both pointers.
 2. Read `sudo ./install.sh status` and inspect `readlink /opt/novyra-server/current` and `readlink /opt/novyra-server/previous`.
 3. Review systemd/journal output and `sudo nginx -t`.
 4. If the installer reports automatic recovery complete, verify direct backend health, proxied health, and UI before proceeding.

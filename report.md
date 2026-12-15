@@ -436,10 +436,57 @@ Environment: Windows DevPC, Node.js 26.12.1, npm 11.20.0, Git Bash 5.3.20. No OS
 | Bootstrap preflight/package installation/idempotence | DEFERRED — not run |
 | Real release validation, activation, update, and rollback | DEFERRED — not run |
 
-No installer or bootstrap command was executed. No isolated Debian 13 amd64 VM, separate filesystem/network, and recoverable snapshot is available. WSL2 could not start because virtualization support is unavailable (`HYPERV_NOT_INSTALLED`); the Docker Engine API is also unavailable. No integration test was run on the DevPC.
+At that checkpoint no actual install or bootstrap command was executed. No isolated Debian 13 amd64 VM, separate filesystem/network, and recoverable snapshot was available. WSL2 could not start because virtualization support was unavailable (`HYPERV_NOT_INSTALLED`); the Docker Engine API was also unavailable. No integration test was run on the DevPC.
 
 ## Remaining risks and release status
 
 - The new manifest implementation, Python failure-path tests, APT candidate handling, and actual Debian venv symlink layout have not been executed on Linux. All Debian bootstrap, install, update, service, and rollback gates remain **DEFERRED** pending an isolated Debian 13 amd64 snapshot.
 - Signed source provenance and hash-locked Python dependencies remain unresolved supply-chain risks from the prior release work.
-- `v1.0.0-rc.1` release gates remain **NOT PASSED**. No commit or push was created for this task; changes remain local on `main`.
+- `v1.0.0-rc.1` release gates remain **NOT PASSED**. This installer reliability work was pushed to `main` as `6e4c8926328c4e0a65a1735b074750192761e2a1`.
+
+---
+
+# Release Activation & Recovery Engineering Fix
+
+## Incident root cause and evidence
+
+The reported Debian state (a staged release exists, but `current` and the backend unit do not) is consistent with a failed first-install attempt followed by cleanup, but it does not identify which command failed. The previous installation log was not saved, and the same final state could result from multiple pre-activation and activation failures. No exact incident command is claimed.
+
+Source review found that `install.sh` collapsed every nonzero release-helper result into the same generic message. The helper had no phase/line/command diagnostics, and its EXIT handler replaced the original failure status with `2` when recovery failed. It also lacked explicit `nginx -t` and `systemd-analyze verify` gates within the activation path, and recovery could remove maintenance before final health was verified. The canonical backend unit in source is `novyra-backend.service`; the reported `novyra-server.service` is not used by this project. There is no evidence the virtual-environment `lib64` entry caused the incident.
+
+## Implementation
+
+- Reworked `deploy/release-activate.sh` to report `[NOVYRA release] ERROR (phase=<phase>): ...` with exit status, source line, and a redacted command. Underlying command stderr remains visible. Expected validation failures are distinct from unexpected ERR-trap failures; EXIT and signal recovery preserve the original status.
+- Added release integrity/permission, systemd-unit, and Nginx validation before switching. Activation keeps frontend and backend on the shared `current` pointer, enters maintenance, atomically switches pointers, reloads systemd, restarts and checks `novyra-backend.service`, validates/reloads Nginx, then checks frontend/proxy health.
+- Recovery restores both pointers and prior backend state, verifies Nginx and release health, and exits maintenance only after verification. A failed first install removes both pointers, stops the backend, fabricates no previous release, and leaves maintenance enabled. Incomplete recovery remains nonzero and is reported explicitly.
+- Added protected persistent installer logging (`/var/log/novyra/installer.log`, root-owned and mode `0600`) with timestamped phase messages, failure log path, and command redaction. Test-mode logs are confined to `NOVYRA_TEST_ROOT`.
+- Filtered inherited environment credentials from production Git/npm/Python build processes to reduce the chance of secrets appearing in captured command output.
+- Test mode now validates every managed path and requires service/configuration commands to resolve to non-symlink mocks within the isolated test root. Installer and helper locks are confined to test-root paths; production helper locking remains `/run/lock`.
+- Added staged `systemd-analyze verify`, cleanup restoration of a migrated Nginx configuration when the prior release is verified, and explicit venv `lib64` directory coverage.
+- Updated README, changelog, installation, installer/release engineering, service management, updating, rollback, troubleshooting, QA, TODO, and this report.
+
+## Validation and environment
+
+Environment: Windows DevPC, Node.js 26.12.1, npm 11.20.0, Git Bash 5.3.20. No OS packages or host settings were changed.
+
+| Check | Result |
+| --- | --- |
+| `npm.cmd test` | PASS — 22 tests |
+| `npm.cmd run typecheck` | PASS |
+| `npm.cmd run build` | PASS — Vite production bundle |
+| Git Bash `bash -n` for installer, bootstrap, smoke harness, and release helper | PASS |
+| `git diff --check` | PASS |
+| Mocked harness lock-isolation probe | PASS — rejected `/run/lock` before managed-state operations |
+| `tests/installer-smoke.sh` | DEFERRED — exit 77 after basic help/status and lock probe; Windows Git Bash/filesystem cannot create and read the POSIX symlinks required by deployment cases |
+| Python backend and manifest tests | DEFERRED — no usable Python interpreter or pytest; Windows Store launcher stubs only |
+| ShellCheck | DEFERRED — unavailable |
+| Nginx/systemd behavior, real install/update/activation/rollback | DEFERRED — not run |
+| Isolated Debian 13 end-to-end matrix | DEFERRED — no isolated Debian VM, filesystem/network, and recoverable snapshot available; WSL configuration is unavailable and Docker Engine API is not reachable |
+
+The full mocked deployment cases and Python tests are implemented but were not executed. The DevPC smoke harness performed only the test-mode lock rejection and non-deployment help/status checks before safely exiting at the symlink capability guard. No real NOVYRA installation, service configuration, activation, update, or rollback was performed.
+
+## Remaining risks and release status
+
+- The exact failed command in the original Debian incident remains unknown unless its previous log can be recovered. The new persistent logger and phase diagnostics should make a repeat failure actionable.
+- Debian 13 systemd/Nginx syntax and behavior, first install, update, backend health failure, activation interruption, automatic recovery, manual rollback, permissions, and network exposure still require isolated VM validation.
+- `v1.0.0-rc.1` release gates remain **NOT PASSED**. No release readiness or successful Debian integration is claimed.

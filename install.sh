@@ -35,6 +35,8 @@ NGINX_TEMP=''
 NGINX_LEGACY_TEMP=''
 NGINX_BACKUP_PATH=''
 SYSTEMD_UNIT_TEMP=''
+SYSTEMD_VERIFY_DIR=''
+SYSTEMD_VERIFY_TEMP=''
 NGINX_CONFIG_CREATED=0
 NGINX_LINK_CREATED=0
 NGINX_CONFIG_UPDATED=0
@@ -43,11 +45,15 @@ SYSTEMD_UNIT_CREATED=0
 SYSTEMD_ENABLED_CREATED=0
 KEEP_SYSTEMD_UNIT=0
 PREPARED_RELEASE_DIR=''
+INSTALL_LOG=''
+CURRENT_PHASE='initialization'
+ORIGINAL_CURRENT_TARGET=''
 
-log() { printf '[NOVYRA] %s\n' "$*"; }
-info() { printf '[NOVYRA] INFO: %s\n' "$*"; }
-warn() { printf '[NOVYRA] WARNING: %s\n' "$*" >&2; }
-error() { printf '[NOVYRA] ERROR: %s\n' "$*" >&2; }
+timestamp() { date '+%Y-%m-%dT%H:%M:%S%z'; }
+log() { printf '[%s] [NOVYRA] [phase=%s] %s\n' "$(timestamp)" "$CURRENT_PHASE" "$*"; }
+info() { printf '[%s] [NOVYRA] INFO [phase=%s]: %s\n' "$(timestamp)" "$CURRENT_PHASE" "$*"; }
+warn() { printf '[%s] [NOVYRA] WARNING [phase=%s]: %s\n' "$(timestamp)" "$CURRENT_PHASE" "$*" >&2; }
+error() { printf '[%s] [NOVYRA] ERROR [phase=%s]: %s\n' "$(timestamp)" "$CURRENT_PHASE" "$*" >&2; }
 
 die() {
   local code=$1
@@ -56,42 +62,204 @@ die() {
   exit "$code"
 }
 
+safe_command() {
+  local command_text=${1//$'\n'/ }
+  command_text=$(printf '%s' "$command_text" |
+    sed -E \
+      -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
+      -e 's/([[:alnum:]_]*(password|passwd|token|secret|authorization)[[:alnum:]_]*[=: ]+)[^[:space:]]+/\1[REDACTED]/Ig' \
+      -e 's/(Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig')
+  printf '%s' "${command_text:0:240}"
+}
+
 on_error() {
-  local code=$1
-  local line=$2
+  local code=$1 line=$2 command_text
   trap - ERR
-  error "An unexpected command failed near line $line (exit $code). The active release was not intentionally removed."
+  command_text=$(safe_command "$3")
+  error "Unexpected command failure (exit=$code, line=$line, command=\"$command_text\"). The active release was not intentionally removed."
+  error "Persistent installer log: $INSTALL_LOG"
   exit "$code"
 }
 
 cleanup() {
+  CURRENT_PHASE='cleanup'
   if [[ -n "$STAGING_DIR" && "$STAGING_DIR" == "$RELEASES_DIR"/.staging-* && -d "$STAGING_DIR" ]]; then
-    rm -rf -- "$STAGING_DIR"
+    rm -rf -- "$STAGING_DIR" || warn "Could not remove incomplete staging directory $STAGING_DIR."
   fi
   if [[ -n "$NGINX_TEMP" && -f "$NGINX_TEMP" ]]; then
-    rm -f -- "$NGINX_TEMP"
+    rm -f -- "$NGINX_TEMP" || warn "Could not remove temporary Nginx file $NGINX_TEMP."
   fi
-  if [[ -n "$NGINX_LEGACY_TEMP" && -f "$NGINX_LEGACY_TEMP" ]]; then rm -f -- "$NGINX_LEGACY_TEMP"; fi
-  if [[ -n "$SYSTEMD_UNIT_TEMP" && -f "$SYSTEMD_UNIT_TEMP" ]]; then rm -f -- "$SYSTEMD_UNIT_TEMP"; fi
+  if [[ -n "$NGINX_LEGACY_TEMP" && -f "$NGINX_LEGACY_TEMP" ]]; then
+    rm -f -- "$NGINX_LEGACY_TEMP" || warn "Could not remove temporary Nginx comparison file $NGINX_LEGACY_TEMP."
+  fi
+  if [[ -n "$SYSTEMD_UNIT_TEMP" && -f "$SYSTEMD_UNIT_TEMP" ]]; then
+    rm -f -- "$SYSTEMD_UNIT_TEMP" || warn "Could not remove temporary systemd unit $SYSTEMD_UNIT_TEMP."
+  fi
+  if [[ -n "$SYSTEMD_VERIFY_TEMP" && -f "$SYSTEMD_VERIFY_TEMP" ]]; then
+    rm -f -- "$SYSTEMD_VERIFY_TEMP" || warn "Could not remove temporary systemd verification unit $SYSTEMD_VERIFY_TEMP."
+  fi
+  if [[ -n "$SYSTEMD_VERIFY_DIR" && -d "$SYSTEMD_VERIFY_DIR" ]]; then
+    rmdir -- "$SYSTEMD_VERIFY_DIR" || warn "Could not remove temporary systemd verification directory $SYSTEMD_VERIFY_DIR."
+  fi
+  if [[ "$KEEP_NGINX_CONFIG" -ne 1 && "$NGINX_CONFIG_UPDATED" -eq 1 ]]; then
+    local active_target=''
+    if [[ -n "$ORIGINAL_CURRENT_TARGET" && -L "$CURRENT_LINK" ]] &&
+      active_target=$(validate_release_link "$CURRENT_LINK") &&
+      [[ "$active_target" == "$ORIGINAL_CURRENT_TARGET" ]] &&
+      [[ -f "$NGINX_BACKUP_PATH" && ! -L "$NGINX_BACKUP_PATH" ]]; then
+      if install -m 0644 -- "$NGINX_BACKUP_PATH" "$NGINX_AVAILABLE_DIR/$NGINX_SITE" &&
+        nginx -t && reload_nginx; then
+        info 'Restored and reloaded the prior managed Nginx configuration after activation failure.'
+      else
+        warn 'Prior Nginx configuration restoration or reload failed; preserve the maintenance guard and inspect the installer log.'
+      fi
+    else
+      warn 'Prior Nginx configuration was not restored because the original active release could not be verified.'
+    fi
+  fi
   if [[ "$KEEP_NGINX_CONFIG" -ne 1 ]]; then
     if [[ "$NGINX_LINK_CREATED" -eq 1 && -L "$NGINX_ENABLED_DIR/$NGINX_SITE" ]]; then
-      rm -f -- "$NGINX_ENABLED_DIR/$NGINX_SITE"
+      rm -f -- "$NGINX_ENABLED_DIR/$NGINX_SITE" || warn 'Could not remove the Nginx site link created by this failed install.'
     fi
     if [[ "$NGINX_CONFIG_CREATED" -eq 1 && -f "$NGINX_AVAILABLE_DIR/$NGINX_SITE" ]]; then
-      rm -f -- "$NGINX_AVAILABLE_DIR/$NGINX_SITE"
+      rm -f -- "$NGINX_AVAILABLE_DIR/$NGINX_SITE" || warn 'Could not remove the Nginx site configuration created by this failed install.'
     fi
   fi
   if [[ "$KEEP_SYSTEMD_UNIT" -ne 1 ]]; then
-    if [[ "$SYSTEMD_ENABLED_CREATED" -eq 1 ]]; then systemctl disable "$BACKEND_SERVICE" >/dev/null 2>&1 || true; fi
+    if [[ "$SYSTEMD_ENABLED_CREATED" -eq 1 ]]; then
+      systemctl disable "$BACKEND_SERVICE" || warn 'Could not disable the systemd unit enabled by this failed install.'
+    fi
     if [[ "$SYSTEMD_UNIT_CREATED" -eq 1 && -f "$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE" ]]; then
-      rm -f -- "$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE"
-      systemctl daemon-reload >/dev/null 2>&1 || true
+      rm -f -- "$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE" ||
+        warn 'Could not remove the systemd unit created by this failed install.'
+      systemctl daemon-reload ||
+        warn 'Could not reload systemd after removing the unit created by this failed install.'
     fi
   fi
 }
 
-trap 'on_error "$?" "$LINENO"' ERR
-trap cleanup EXIT
+initialize_logging() {
+  local log_directory owner mode file_owner file_mode expected_log_owner posix_modes=1
+  if [[ "$TEST_MODE" == 1 ]]; then
+    case "$(uname -s)" in
+      MINGW*|MSYS*|CYGWIN*) posix_modes=0 ;;
+    esac
+  fi
+  if [[ "$TEST_MODE" == 1 ]]; then
+    [[ -n "$TEST_ROOT" && -d "$TEST_ROOT" && ! -L "$TEST_ROOT" ]] || {
+      printf '[NOVYRA] ERROR: Test-mode logging requires an existing isolated NOVYRA_TEST_ROOT.\n' >&2
+      exit "$EXIT_INVALID"
+    }
+    TEST_ROOT=$(cd -- "$TEST_ROOT" && pwd -P)
+    log_directory="$TEST_ROOT/logs"
+  elif [[ "$EUID" -eq 0 ]]; then
+    log_directory='/var/log/novyra'
+  else
+    log_directory="${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/novyra"
+  fi
+
+  if [[ -e "$log_directory" || -L "$log_directory" ]]; then
+    [[ -d "$log_directory" && ! -L "$log_directory" ]] || {
+      printf '[NOVYRA] ERROR: Installer log directory is not a real directory.\n' >&2
+      exit "$EXIT_DEPLOY"
+    }
+  else
+    if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then
+      install -d -o root -g root -m 0750 -- "$log_directory" || {
+        printf '[NOVYRA] ERROR: Could not create /var/log/novyra safely.\n' >&2
+        exit "$EXIT_DEPLOY"
+      }
+    else
+      (umask 077; mkdir -p -- "$log_directory") || {
+        printf '[NOVYRA] ERROR: Could not create the installer log directory safely.\n' >&2
+        exit "$EXIT_DEPLOY"
+      }
+      chmod 0700 -- "$log_directory" || exit "$EXIT_DEPLOY"
+    fi
+  fi
+  [[ ! -L "$log_directory" ]] || {
+    printf '[NOVYRA] ERROR: Refusing a symlinked installer log directory.\n' >&2
+    exit "$EXIT_DEPLOY"
+  }
+  owner=$(stat -c '%u' "$log_directory") || exit "$EXIT_DEPLOY"
+  mode=$(stat -c '%a' "$log_directory") || exit "$EXIT_DEPLOY"
+  [[ "$mode" =~ ^[0-7]{3,4}$ ]] || {
+    printf '[NOVYRA] ERROR: Installer log directory mode is malformed.\n' >&2
+    exit "$EXIT_DEPLOY"
+  }
+  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then
+    [[ "$owner" == 0 && "$mode" =~ ^[0-7]{3,4}$ ]] || {
+      printf '[NOVYRA] ERROR: /var/log/novyra has unexpected owner or mode.\n' >&2
+      exit "$EXIT_DEPLOY"
+    }
+    (( (8#$mode & 0022) == 0 )) || {
+      printf '[NOVYRA] ERROR: /var/log/novyra is group- or world-writable.\n' >&2
+      exit "$EXIT_DEPLOY"
+    }
+    expected_log_owner=0
+  else
+    expected_log_owner=$(id -u)
+    [[ "$owner" == "$expected_log_owner" ]] || {
+      printf '[NOVYRA] ERROR: Installer log directory has unexpected ownership.\n' >&2
+      exit "$EXIT_DEPLOY"
+    }
+    if (( posix_modes == 1 && (8#$mode & 0077) != 0 )); then
+      printf '[NOVYRA] ERROR: Installer log directory permissions are not private.\n' >&2
+      exit "$EXIT_DEPLOY"
+    fi
+  fi
+  INSTALL_LOG="$log_directory/installer.log"
+  if [[ -e "$INSTALL_LOG" || -L "$INSTALL_LOG" ]]; then
+    [[ -f "$INSTALL_LOG" && ! -L "$INSTALL_LOG" ]] || {
+      printf '[NOVYRA] ERROR: Installer log path is not a regular file.\n' >&2
+      exit "$EXIT_DEPLOY"
+    }
+  else
+    (umask 077; : > "$INSTALL_LOG") || {
+      printf '[NOVYRA] ERROR: Could not create the persistent installer log.\n' >&2
+      exit "$EXIT_DEPLOY"
+    }
+  fi
+  file_owner=$(stat -c '%u' "$INSTALL_LOG") || exit "$EXIT_DEPLOY"
+  file_mode=$(stat -c '%a' "$INSTALL_LOG") || exit "$EXIT_DEPLOY"
+  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then
+    [[ "$file_owner" == 0 ]] || {
+      printf '[NOVYRA] ERROR: Installer log file is not root-owned.\n' >&2
+      exit "$EXIT_DEPLOY"
+    }
+  else
+    [[ "$file_owner" == "$(id -u)" ]] || {
+      printf '[NOVYRA] ERROR: Installer log file has unexpected ownership.\n' >&2
+      exit "$EXIT_DEPLOY"
+    }
+  fi
+  [[ "$file_mode" =~ ^[0-7]{3,4}$ ]] || exit "$EXIT_DEPLOY"
+  if (( posix_modes == 1 && (8#$file_mode & 0077) != 0 )); then chmod 0600 -- "$INSTALL_LOG" || exit "$EXIT_DEPLOY"; fi
+  command -v tee >/dev/null 2>&1 || {
+    printf '[NOVYRA] ERROR: tee is required for persistent installer logging.\n' >&2
+    exit "$EXIT_DEPENDENCY"
+  }
+  exec > >(tee -a -- "$INSTALL_LOG") 2>&1
+  info "Persistent installer log: $INSTALL_LOG"
+}
+
+installer_exit() {
+  local status=$?
+  trap - EXIT ERR
+  if (( status != 0 )); then
+    error "Installer exited with status $status. Persistent log: $INSTALL_LOG"
+  fi
+  if cleanup; then
+    :
+  else
+    warn 'Installer cleanup did not complete successfully; preserve the log and inspect managed paths.'
+  fi
+  exit "$status"
+}
+
+initialize_logging
+trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
+trap installer_exit EXIT
 
 show_help() {
   cat <<'HELP'
@@ -133,6 +301,18 @@ valid_absolute_path() {
   [[ "$value" =~ ^/[A-Za-z0-9._/-]+$ ]] && [[ ! "$value" =~ (^|/)\.\.(/|$) ]]
 }
 
+test_path_has_symlink_component() {
+  local value=$1 component current=''
+  local -a components
+  IFS='/' read -r -a components <<< "$value"
+  for component in "${components[@]}"; do
+    [[ -n "$component" ]] || continue
+    current="$current/$component"
+    [[ ! -L "$current" ]] || return 0
+  done
+  return 1
+}
+
 validate_paths() {
   local path
   for path in "$BASE_DIR" "$NGINX_AVAILABLE_DIR" "$NGINX_ENABLED_DIR" "$SYSTEMD_UNIT_DIR"; do
@@ -145,6 +325,18 @@ validate_paths() {
     TEST_ROOT=$(cd -- "$TEST_ROOT" && pwd -P)
     for path in "$BASE_DIR" "$NGINX_AVAILABLE_DIR" "$NGINX_ENABLED_DIR" "$SYSTEMD_UNIT_DIR"; do
       [[ "$path" == "$TEST_ROOT" || "$path" == "$TEST_ROOT"/* ]] || die "$EXIT_INVALID" "Test-mode path is outside NOVYRA_TEST_ROOT: $path"
+      if test_path_has_symlink_component "$path"; then
+        die "$EXIT_INVALID" "Test-mode path contains a symlink component: $path"
+      fi
+    done
+    local mock_path mock_name
+    for mock_name in nginx systemctl systemd-analyze; do
+      mock_path=$(type -P "$mock_name" 2>/dev/null || true)
+      [[ -n "$mock_path" && "$mock_path" == "$TEST_ROOT"/* && ! -L "$mock_path" ]] ||
+        die "$EXIT_INVALID" "Test mode requires an isolated $mock_name mock inside NOVYRA_TEST_ROOT."
+      if test_path_has_symlink_component "$mock_path"; then
+        die "$EXIT_INVALID" "Test-mode $mock_name mock resolves through a symlink."
+      fi
     done
   elif [[ "$TEST_MODE" != 0 ]]; then
     die "$EXIT_INVALID" 'NOVYRA_TEST_MODE must be unset or set to 1.'
@@ -184,10 +376,24 @@ determine_build_user() {
 }
 
 run_as_build_user() {
-  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then
-    runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" "$@"
-  else
+  if [[ "$TEST_MODE" == 1 ]]; then
     "$@"
+    return
+  fi
+  local -a clean_environment=(
+    "-i"
+    "HOME=$BUILD_HOME"
+    "PATH=$PATH"
+    "LANG=${LANG:-C.UTF-8}"
+    "GIT_TERMINAL_PROMPT=0"
+    "NPM_CONFIG_USERCONFIG=/dev/null"
+    "NPM_CONFIG_GLOBALCONFIG=/dev/null"
+    "PYTHONNOUSERSITE=1"
+  )
+  if [[ "$EUID" -eq 0 ]]; then
+    runuser -u "$BUILD_USER" -- /usr/bin/env "${clean_environment[@]}" "$@"
+  else
+    /usr/bin/env "${clean_environment[@]}" "$@"
   fi
 }
 
@@ -236,7 +442,7 @@ detect_platform() {
 
 check_dependencies() {
   local missing=() command_name
-  for command_name in git node npm python3 curl flock nginx systemctl install mktemp readlink stat sha256sum; do
+  for command_name in git node npm python3 curl flock nginx systemctl systemd-analyze install mktemp readlink stat sha256sum tee date; do
     command -v "$command_name" >/dev/null 2>&1 || missing+=("$command_name")
   done
   if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then
@@ -277,6 +483,10 @@ ensure_directories() {
 
 acquire_operation_lock() {
   local lock_file="$BASE_DIR/.installer.lock"
+  if [[ "$TEST_MODE" == 1 ]]; then
+    [[ "$lock_file" == "$TEST_ROOT"/* ]] ||
+      die "$EXIT_DEPLOY" 'Test-mode installer lock escaped NOVYRA_TEST_ROOT.'
+  fi
   [[ ! -L "$lock_file" && ( ! -e "$lock_file" || -f "$lock_file" ) ]] || die "$EXIT_DEPLOY" 'The installer lock path is not a regular file; inspect it manually.'
   (umask 077; : >> "$lock_file") || die "$EXIT_DEPLOY" 'Could not create the NOVYRA installer lock file.'
   exec 8>"$lock_file"
@@ -506,6 +716,7 @@ render_legacy_nginx_site() {
 }
 
 install_nginx_site() {
+  CURRENT_PHASE='nginx-configuration'
   local available="$NGINX_AVAILABLE_DIR/$NGINX_SITE"
   local enabled="$NGINX_ENABLED_DIR/$NGINX_SITE"
   local existing_target
@@ -549,10 +760,23 @@ install_nginx_site() {
 }
 
 install_backend_unit() {
+  CURRENT_PHASE='systemd-configuration'
   local template="$REPOSITORY_DIR/deploy/systemd/novyra-backend.service.in"
   local destination="$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE"
   mkdir -p -- "$SYSTEMD_UNIT_DIR" || die "$EXIT_DEPLOY" 'Could not access the systemd unit directory.'
   [[ -f "$template" ]] || die "$EXIT_DEPLOY" 'The backend systemd unit template is missing.'
+  [[ -n "$PREPARED_RELEASE_DIR" && -d "$PREPARED_RELEASE_DIR" ]] ||
+    die "$EXIT_DEPLOY" 'Cannot validate the systemd unit without a prepared release.'
+  SYSTEMD_VERIFY_DIR=$(mktemp -d "$SYSTEMD_UNIT_DIR/.novyra-verify.XXXXXX") ||
+    die "$EXIT_DEPLOY" 'Could not create a temporary systemd verification directory.'
+  SYSTEMD_VERIFY_TEMP="$SYSTEMD_VERIFY_DIR/$BACKEND_SERVICE"
+  sed "s|@NOVYRA_CURRENT@|$PREPARED_RELEASE_DIR|g" "$template" > "$SYSTEMD_VERIFY_TEMP" ||
+    die "$EXIT_DEPLOY" 'Could not render the staged systemd verification unit.'
+  chmod 0644 "$SYSTEMD_VERIFY_TEMP" ||
+    die "$EXIT_DEPLOY" 'Could not set safe permissions on the systemd verification unit.'
+  systemd-analyze verify "$SYSTEMD_VERIFY_TEMP" ||
+    die "$EXIT_DEPLOY" 'systemd-analyze rejected the staged backend service unit.'
+
   SYSTEMD_UNIT_TEMP=$(mktemp "$SYSTEMD_UNIT_DIR/.novyra-backend.service.XXXXXX") || die "$EXIT_DEPLOY" 'Could not create a temporary systemd unit.'
   sed "s|@NOVYRA_CURRENT@|$CURRENT_LINK|g" "$template" > "$SYSTEMD_UNIT_TEMP" || die "$EXIT_DEPLOY" 'Could not render the backend systemd unit.'
   chmod 0644 "$SYSTEMD_UNIT_TEMP"
@@ -617,13 +841,35 @@ reload_nginx() {
 activate_release() {
   local new_target=$1 sha=${1#releases/release-} expected_owner=0
   [[ "$new_target" =~ ^releases/release-[0-9a-fA-F]{40,64}$ ]] || die "$EXIT_DEPLOY" 'Invalid release target.'
+  ORIGINAL_CURRENT_TARGET=''
+  if [[ -L "$CURRENT_LINK" ]]; then
+    ORIGINAL_CURRENT_TARGET=$(validate_release_link "$CURRENT_LINK") ||
+      die "$EXIT_DEPLOY" 'The current release failed integrity validation before activation.'
+  fi
   if [[ "$TEST_MODE" == 1 ]]; then
     expected_owner=$BUILD_UID
-    NOVYRA_RELEASE_EXPECTED_UID=$expected_owner NOVYRA_LOCK_DIR="$TEST_ROOT/locks" bash "$REPOSITORY_DIR/deploy/release-activate.sh" "$BASE_DIR" "$sha" \
-      || die "$EXIT_DEPLOY" 'Unified release activation or recovery failed; inspect the explicit release helper output.'
+    local helper_status
+    if NOVYRA_RELEASE_EXPECTED_UID=$expected_owner \
+      NOVYRA_LOCK_DIR="$TEST_ROOT/locks" \
+      NOVYRA_SYSTEMD_UNIT_FILE="$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE" \
+      NOVYRA_SYSTEMD_VERIFY_FILE="$SYSTEMD_VERIFY_TEMP" \
+      bash "$REPOSITORY_DIR/deploy/release-activate.sh" "$BASE_DIR" "$sha"; then
+      :
+    else
+      helper_status=$?
+      die "$EXIT_DEPLOY" "Release activation helper exited with status $helper_status; use its phase diagnostic and $INSTALL_LOG."
+    fi
   else
-    NOVYRA_RELEASE_EXPECTED_UID=$expected_owner bash "$REPOSITORY_DIR/deploy/release-activate.sh" "$BASE_DIR" "$sha" \
-      || die "$EXIT_DEPLOY" 'Unified release activation or recovery failed; inspect the explicit release helper output.'
+    local helper_status
+    if NOVYRA_RELEASE_EXPECTED_UID=$expected_owner \
+      NOVYRA_SYSTEMD_UNIT_FILE="$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE" \
+      NOVYRA_SYSTEMD_VERIFY_FILE="$SYSTEMD_VERIFY_TEMP" \
+      bash "$REPOSITORY_DIR/deploy/release-activate.sh" "$BASE_DIR" "$sha"; then
+      :
+    else
+      helper_status=$?
+      die "$EXIT_DEPLOY" "Release activation helper exited with status $helper_status; use its phase diagnostic and $INSTALL_LOG."
+    fi
   fi
   KEEP_NGINX_CONFIG=1
   KEEP_SYSTEMD_UNIT=1
@@ -697,6 +943,7 @@ show_status() {
 
 run_install_or_update() {
   local mode=$1
+  CURRENT_PHASE='preflight'
   validate_paths
   require_root
   determine_build_user
@@ -716,6 +963,7 @@ run_install_or_update() {
 
   ensure_directories
   acquire_operation_lock
+  CURRENT_PHASE='repository'
   if [[ -d "$REPOSITORY_DIR/.git" ]]; then
     info 'Validating existing repository before any update.'
     validate_repository
@@ -723,17 +971,25 @@ run_install_or_update() {
   else
     clone_repository
   fi
+  CURRENT_PHASE='build'
   verify_project_requirements
   build_application
 
+  CURRENT_PHASE='staging'
   local sha release_dir release_target
   sha=$(run_as_build_user git -C "$REPOSITORY_DIR" rev-parse HEAD) || die "$EXIT_GIT" 'Cannot identify the built repository commit.'
   prepare_release "$sha"
   release_dir=$PREPARED_RELEASE_DIR
   release_target="releases/${release_dir##*/}"
 
+  ORIGINAL_CURRENT_TARGET=''
+  if [[ -L "$CURRENT_LINK" ]]; then
+    ORIGINAL_CURRENT_TARGET=$(validate_release_link "$CURRENT_LINK") ||
+      die "$EXIT_DEPLOY" 'The current release failed integrity validation before preparing deployment configuration.'
+  fi
   install_nginx_site
   install_backend_unit
+  CURRENT_PHASE='activation'
   activate_release "$release_target"
   log "Installation complete. Active commit: $sha"
   log 'Open http://127.0.0.1:8088 on the server, or use the documented SSH tunnel from an administrator workstation.'
@@ -741,6 +997,7 @@ run_install_or_update() {
 }
 
 run_rollback() {
+  CURRENT_PHASE='rollback-preflight'
   validate_paths
   require_root
   acquire_operation_lock
@@ -755,6 +1012,7 @@ run_rollback() {
   [[ "$current" != "$previous" ]] || die "$EXIT_DEPLOY" 'Current and previous point to the same release; no rollback is needed.'
   [[ -f "$NGINX_AVAILABLE_DIR/$NGINX_SITE" && -L "$NGINX_ENABLED_DIR/$NGINX_SITE" ]] || die "$EXIT_DEPLOY" 'The managed Nginx site is missing; repair it before rollback.'
   nginx -t || die "$EXIT_DEPLOY" 'nginx -t failed; the active release was not changed.'
+  CURRENT_PHASE='rollback-activation'
   activate_release "$previous"
   local sha=${previous#releases/release-}
   log "Rollback complete. Active commit: $sha"

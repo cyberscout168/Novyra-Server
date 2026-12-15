@@ -4,24 +4,24 @@
 
 The project has frontend tests, mocked backend tests, shell smoke tests, and static release-contract checks. Local source/build checks do not substitute for the mandatory isolated Debian installation and integration matrix. `v1.0.0-rc.1` release gates are not passed.
 
-The current developer environment is Windows with Node.js 26.12.1, npm 11.20.0, Git Bash 5.3.20, and Vite 6.4.6. It was used for source changes, Git, frontend build/tests, and Bash syntax only. WSL lists stopped Ubuntu 2 and `docker-desktop` distributions; the Docker Engine API is unavailable. Neither provides an isolated Debian VM with a snapshot. No installation, Nginx/systemd configuration, service start, update, rollback, or real host inventory test was run on the DevPC.
+The current developer environment is Windows with Node.js 26.12.1, npm 11.20.0, Git Bash 5.3.20, and Vite 6.4.6. It was used for source changes, Git, frontend build/tests, Bash syntax, and a test-mode lock-isolation probe. WSL configuration is unavailable and the Docker Engine API is unreachable; neither provides an isolated Debian VM with a snapshot. No real installation, Nginx/systemd configuration, service start, update, rollback, or host inventory test was run on the DevPC.
 
 ## Permitted local checks and results
 
 | Check | Result |
 | --- | --- |
-| `npm.cmd test` | PASS — 21 frontend and static release/security contract tests |
+| `npm.cmd test` | PASS — 22 frontend and static release/security contract tests |
 | `npm.cmd run typecheck` | PASS |
 | `npm.cmd run build` | PASS — Vite production bundle |
-| Git Bash `bash -n install.sh bootstrap.sh tests/installer-smoke.sh deploy/release-activate.sh` | PASS — syntax only; none of these scripts were executed |
+| Git Bash `bash -n install.sh bootstrap.sh tests/installer-smoke.sh deploy/release-activate.sh` | PASS — syntax only |
 | `git diff --check` | PASS |
-| `tests/installer-smoke.sh` | DEFERRED — not run for this task because it executes the installer; deployment cases also require POSIX symlink support |
+| `tests/installer-smoke.sh` | DEFERRED (exit 77) — basic help/status and a real test-lock-isolation probe passed; full activation cases stopped at the POSIX symlink capability check |
 | Python backend and new release-manifest unit tests | DEFERRED — only Windows Store Python launchers are available; no usable interpreter or pytest |
 | ShellCheck | DEFERRED — unavailable |
 | Bootstrap preflight/package tests | DEFERRED — bootstrap was not run; no isolated Debian 13 amd64 VM with a snapshot is available |
 | Nginx/systemd syntax and behavior | DEFERRED — Linux integration tools are not run on the DevPC |
 
-The release contract tests inspect source/configuration statically. They do not execute release switching or simulate operating-system service behavior.
+The release contract tests inspect source/configuration statically. The installer harness has behavior-based cases for first install, update, manifest/permission/symlink rejection, missing units, service and health failures, pointer-switch failure, recovery, signals, and rollback; those deployment cases did not execute on this Windows filesystem.
 
 ## Mandatory isolated Debian gate
 
@@ -39,7 +39,8 @@ Run installation and integration tests only in a disposable Debian VM or machine
 | Live mode response validation, errors, timeout, and no demo fallback | PASS (mocked frontend tests); real backend flow DEFERRED |
 | System restart/recovery and bounded resource behavior | DEFERRED |
 | Unified frontend/backend update | DEFERRED |
-| Mocked activation/health-failure/automatic rollback suite | DEFERRED (not run because the installer must not be executed on this host; symlink-dependent cases require Linux) |
+| Test-mode lock isolation | PASS — helper refused `/run/lock` before touching managed state |
+| Mocked activation/health-failure/automatic rollback suite | DEFERRED (exit 77 at POSIX symlink probe; full cases require a symlink-capable isolated Debian environment) |
 | Manual rollback and failure recovery | DEFERRED |
 | Configuration and user-data preservation | DEFERRED (runtime integration); source paths are separate from release directories |
 | Release permissions and integrity | DEFERRED for the new manifest implementation; source contract checks pass, but Python/Linux behavior was not executed |
@@ -52,4 +53,4 @@ Run installation and integration tests only in a disposable Debian VM or machine
 
 Before approving a release, run frontend tests/typecheck/build, backend tests and Python static checks, ShellCheck and shell syntax, installer/release regression tests, Nginx/systemd verification, dependency/source provenance checks, and the full Debian matrix. Resolve all release-blocking failures, document any deferred result with its exact blocker, and do not mark a gate passed based on source inspection alone.
 
-The current installer-reliability task added focused manifest unit tests and updated the mocked installer harness, but neither was executed on the DevPC. Do not execute `bootstrap.sh`, `install.sh`, or the installer smoke harness outside the required isolated Debian environment.
+The current release-activation task added focused manifest and mocked installer cases. Only the test-mode lock-isolation probe and non-deployment help/status checks ran on the DevPC; no installation, activation, update, Nginx/systemd operation, or rollback was performed there. Do not run the full smoke harness, `bootstrap.sh`, or real installer operations outside the required isolated Debian environment.
