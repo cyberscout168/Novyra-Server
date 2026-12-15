@@ -46,3 +46,103 @@
 
 - Run `tests/installer-smoke.sh` on Debian or another Linux filesystem with POSIX symlink support, then perform a staging-host review of Nginx and systemd behavior before production use.
 - Recommended next task: add a disposable Debian CI job that runs ShellCheck and the full mock installer suite, then document its results. Keep deployment loopback-only until a separately reviewed TLS and access-control design is approved.
+
+---
+
+# NOVYRA Server — Task 03.3 audit and validation status
+
+## Repository state
+
+- Starting branch: `main`.
+- Starting commit: `e4557fa357e647703dc64f2dac09668527e1fa4a` (`docs: record installer task validation and delivery`).
+- `origin/main` matched the starting commit after `git fetch origin`.
+- History includes the Task 03.2 implementation commit `da8427a687684b7a6b6da52c71eeed76d4aad0e7` and prior project commits. The working tree was clean before this report update.
+- Task 03.2 installer, Nginx template, smoke tests, frontend docs, and React/TypeScript sources are present.
+
+## Task 03.2 implementation audit
+
+| Area | Finding |
+| --- | --- |
+| Commands | `install`, `update`, `rollback`, `status`, and `help` are implemented. |
+| Platform/dependencies | Debian and `ID_LIKE=debian` are accepted. Git, Node/npm, Nginx, systemd, and supporting commands are checked; packages are not installed automatically. |
+| Repository safety | Origin is restricted to the NOVYRA GitHub URL forms, branch must be `main`, and staged, modified, or untracked files reject updates. |
+| Update history | Fetches `origin/main`, requires the local commit to be an ancestor, and uses `git merge --ff-only`; no reset or cleanup is used. |
+| Build/release | Runs `npm ci`, typecheck, and production build as the build account; verifies `dist/index.html`, rejects symlinks in build output, stages commit-marked releases, and keeps old releases. |
+| Activation/rollback | Uses relative `current` and `previous` symlinks with atomic replacement. Build and Nginx config failures occur before activation. Nginx reload/start failure restores the prior links. Manual rollback validates release markers and Nginx config. |
+| Nginx | Dedicated config binds to `127.0.0.1:8088`; existing conflicting NOVYRA config is refused; `nginx -t` runs before activation. No backend proxy exists yet. |
+| Ownership | Checkout is writable by the unprivileged build account. Production release storage must be root-owned and not group/world-writable; staged release contents are copied by the privileged installer. |
+| Health verification | There is no HTTP readiness check after activation. Task 03.2 had no backend, so this is a concrete missing capability for coordinated backend deployment, not evidence of a currently failing frontend flow. |
+
+## Isolated Debian environment blocker
+
+- WSL access was denied by the host (`Wsl/E_ACCESSDENIED`).
+- Docker Desktop CLI is installed, but no Docker Engine is reachable (`docker_engine` pipe is absent).
+- VirtualBox and QEMU executables were not found. No isolated Debian VM or disposable Debian test machine is available to this session.
+- The DevPC was not used for installation, system deployment, Nginx/systemd configuration, or privileged integration testing.
+- Per Task 03.3's prerequisite, installer expansion and backend deployment integration are deferred until the existing installer can first be exercised in the required isolated Debian environment. No backend, API, systemd unit, Nginx proxy, or Live UI mode has been implemented in this pass.
+
+## Static validation actually run
+
+- `bash -n install.sh`: passed with Git Bash 5.3.20.
+- `bash -n tests/installer-smoke.sh`: passed with Git Bash 5.3.20.
+- `tests/installer-smoke.sh`: help, invalid-command handling, and uninstalled status checks passed; full deployment cases were skipped with exit 77 because this filesystem cannot create/read POSIX symlinks reliably. This is not a full-suite pass.
+- `npm.cmd run typecheck`: passed.
+- `npm.cmd run build`: passed with Vite 6.4.6.
+- ShellCheck: unavailable.
+- Python syntax or unit checks: not run because no usable Python interpreter is installed in this environment.
+- Debian installation, real system inventory, Nginx proxy, systemd service, release switching, rollback, and failure recovery: not tested.
+
+## Task 03.3 status and next step
+
+This is an audit and static-validation checkpoint only. Backend/API/frontend integration and coordinated installer deployment remain unimplemented; no Task 03.3 feature commit or push was made. The next required step is to provide an isolated Debian VM or disposable Debian machine with a snapshot and isolated network, then run the Task 03.2 baseline matrix before extending deployment. After that gate passes, select and record the backend stack, implement read-only collectors/API and the explicit Demo/Live UI flow, then add coordinated deployment and rollback with health checks.
+
+---
+
+# NOVYRA Server — Task 03.4 Khmer localization report
+
+## Repository and history
+
+- Starting branch: `main`; starting local and remote commit: `e4557fa357e647703dc64f2dac09668527e1fa4a`.
+- `git fetch origin` completed before editing; `origin/main` matched local `HEAD`.
+- The pre-existing uncommitted Task 03.3 audit append in this report was inspected and retained. No unrelated user changes were overwritten.
+- Debian integration remains deferred as required by Task 03.3 and Task 03.4. This change did not touch the installer, backend, Nginx, systemd, or host configuration.
+
+## Localization architecture and coverage
+
+- Added typed English (`en`) and Khmer (`km`) message dictionaries in `src/i18n.ts`. `km` is the default locale; `TranslationKey` comes from the English dictionary, and TypeScript requires the Khmer dictionary to define every key.
+- Localized rendered labels through `t(key)` across the sidebar, mobile navigation, overview, inventory, storage, network, services, tables, metric cards, status pills, loading/empty/error states, charts, accessibility labels, and footer.
+- Sample descriptions and uptime strings are resolved through the locale dictionary in `createDemoSnapshot(locale)`. Product/host identifiers, CPU models, Debian/Linux names, device/interface names, file systems, IP/MAC values, and common technical terms remain unchanged where they identify real concepts or sample identifiers.
+- Updated the document language and title to Khmer. Added local Khmer font fallbacks without fetching third-party fonts.
+- Added Khmer-specific line height, label sizing, wrapping, and mobile table behavior while retaining the dark/violet layout and existing page structure.
+- Added the isolated Debian environment gate and Task 03.2 installer baseline matrix to `docs/TESTING_STRATEGY.md`. This is readiness documentation, not evidence that those tests ran.
+- No language switcher is present yet. English messages are retained as the reference locale for a later selector.
+
+## Files created or modified
+
+- Created `src/i18n.ts` and `docs/LOCALIZATION.md`.
+- Updated `src/app/App.tsx`, `src/pages.tsx`, `src/components/Ui.tsx`, `src/components/Charts.tsx`, and `src/data/demo.ts`.
+- Updated `src/styles.css` and `index.html` for Khmer font fallback, spacing, language metadata, and title.
+- Updated `README.md`, `TODO.md`, `docs/README.md`, `docs/UI_DESIGN.md`, `docs/TESTING_STRATEGY.md`, and this report.
+
+## Validation actually performed
+
+- `npm.cmd run typecheck`: passed.
+- `npm.cmd run build`: passed with Vite 6.4.6; 35 modules transformed.
+- TypeScript AST scan of JSX text found no remaining English prose in rendered components. Remaining Latin text is branding, host/device/service identifiers, units, and technical abbreviations such as `NOVYRA`, `GiB`, and `GPU`.
+- Local Chrome preview was visually inspected at 390×844 and 1440×1000. All five routes rendered Khmer headings. At 390px, each route's document scroll width matched the viewport; the Services table scrolls within its own container. The mobile drawer opened and exposed a Khmer navigation label.
+- Browser inspection confirms Khmer glyphs render on this workstation. It does not verify other operating systems or fonts.
+- `git diff --check`: passed before staging.
+- No frontend unit-test script is configured. No browser-console audit, automated accessibility test, or Debian integration test was run. ShellCheck/Python checks are not relevant to this frontend-only task.
+
+## Remaining limitations and safety
+
+- The English locale is a maintained message dictionary but is not selectable in the UI.
+- Font rendering was reviewed only in the installed Chrome/Edge environment; systems without a Khmer font may use an OS fallback that differs.
+- The task made no backend/API, installer, Nginx, systemd, firewall, network, or privileged changes. The DevPC was used only for source editing, Git operations, TypeScript/build checks, and a local browser preview. It was not an installation or integration target.
+- Debian baseline installer validation remains deferred until an isolated Debian VM with snapshot and network isolation is available.
+
+## Git delivery
+
+- Localization implementation commit: `c4562b703b37aad62e40c1f74551e55bb5be7b67` (`feat(ui): localize NOVYRA Server Control Center in Khmer`).
+- Push status: implementation commit pushed to `origin/main` without force and confirmed by GitHub; this final report update is committed and pushed in a following documentation commit.
+- Recommended next task: provide the isolated Debian VM and complete the Task 03.2 installer baseline matrix before starting Task 03.5 or any backend/API work.
