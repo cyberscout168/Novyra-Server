@@ -85,6 +85,7 @@ on_error() {
 }
 
 cleanup() {
+  local nginx_site_removed=0
   CURRENT_PHASE='cleanup'
   if ! cleanup_npm_config; then
     warn "Could not safely remove temporary npm configuration ${NPM_CONFIG_TEMP_DIR:-unknown}; inspect it manually."
@@ -125,10 +126,25 @@ cleanup() {
   fi
   if [[ "$KEEP_NGINX_CONFIG" -ne 1 ]]; then
     if [[ "$NGINX_LINK_CREATED" -eq 1 && -L "$NGINX_ENABLED_DIR/$NGINX_SITE" ]]; then
-      rm -f -- "$NGINX_ENABLED_DIR/$NGINX_SITE" || warn 'Could not remove the Nginx site link created by this failed install.'
+      if rm -f -- "$NGINX_ENABLED_DIR/$NGINX_SITE"; then
+        nginx_site_removed=1
+      else
+        warn 'Could not remove the Nginx site link created by this failed install.'
+      fi
     fi
     if [[ "$NGINX_CONFIG_CREATED" -eq 1 && -f "$NGINX_AVAILABLE_DIR/$NGINX_SITE" ]]; then
-      rm -f -- "$NGINX_AVAILABLE_DIR/$NGINX_SITE" || warn 'Could not remove the Nginx site configuration created by this failed install.'
+      if rm -f -- "$NGINX_AVAILABLE_DIR/$NGINX_SITE"; then
+        nginx_site_removed=1
+      else
+        warn 'Could not remove the Nginx site configuration created by this failed install.'
+      fi
+    fi
+    if (( nginx_site_removed )); then
+      if nginx -t && reload_nginx; then
+        info 'Removed and reloaded the temporary Nginx site after failed first-install activation.'
+      else
+        warn 'Could not validate or reload Nginx after removing the temporary site; preserve maintenance and inspect the installer log.'
+      fi
     fi
   fi
   if [[ "$KEEP_SYSTEMD_UNIT" -ne 1 ]]; then

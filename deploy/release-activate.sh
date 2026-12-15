@@ -107,7 +107,7 @@ if [[ "$TEST_MODE" == 1 ]]; then
   LOCK_DIR=$NOVYRA_LOCK_DIR
   [[ "$LOCK_DIR" == "$TEST_ROOT/locks" ]] ||
     fail 'Test lock directory must be NOVYRA_TEST_ROOT/locks.' 1 "$LINENO" 'validate test lock directory'
-  for required_mock in systemctl systemd-analyze nginx curl; do
+  for required_mock in systemctl systemd-analyze nginx curl journalctl ss; do
     mock_path=$(type -P "$required_mock" 2>/dev/null || true)
     [[ -n "$mock_path" && "$mock_path" == "$TEST_ROOT"/* && ! -L "$mock_path" ]] ||
       fail "Test mode requires an isolated $required_mock mock inside NOVYRA_TEST_ROOT." 1 "$LINENO" "resolve $required_mock"
@@ -231,18 +231,117 @@ nginx_start_or_reload() {
   fi
 }
 
+health_payload_valid() {
+  python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if isinstance(d,dict) and isinstance(d.get("data"),dict) and d["data"].get("status")=="ok" and isinstance(d.get("meta"),dict) and d["meta"].get("api_version")=="v1" else 1)' \
+    <<< "$1" >/dev/null 2>&1
+}
+
+sanitize_diagnostics() {
+  sed -E \
+    -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
+    -e 's/(Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig' \
+    -e 's/((password|passwd|token|secret|authorization|api[_-]?key)[[:alnum:]_.-]*[[:space:]]*[=:][[:space:]]*(Bearer[[:space:]]+|Basic[[:space:]]+)?)[^[:space:],;]+/\1[REDACTED]/Ig' \
+    -e 's/("[^"]*(password|passwd|token|secret|authorization|api[_-]?key)[^"]*"[[:space:]]*:[[:space:]]*")[^"]*"/\1[REDACTED]"/Ig'
+}
+
+diagnostic_command() {
+  local label=$1 output='' status=0
+  shift
+  if output=$("$@" 2>&1); then
+    :
+  else
+    status=$?
+  fi
+  printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): %s (exit=%s)\n' "$label" "$status" >&2
+  if [[ -n "$output" ]]; then
+    if ! printf '%s\n' "$output" | sanitize_diagnostics >&2; then
+      printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): output sanitization failed.\n' >&2
+    fi
+  else
+    printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): no output.\n' >&2
+  fi
+}
+
+backend_health_diagnostics() {
+  local last_state=$1 last_health=$2 payload response_code response_body
+  printf '[NOVYRA release] WARNING (phase=backend-health): readiness timed out; last service state=%s; last health observation=%s.\n' \
+    "$last_state" "$last_health" >&2
+  diagnostic_command 'systemctl is-active' systemctl is-active "$SERVICE"
+  diagnostic_command 'sanitized systemd properties' systemctl show "$SERVICE" --no-pager \
+    --property=LoadState,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,MainPID,User,Group,WorkingDirectory,FragmentPath,ExecStart
+  diagnostic_command 'systemctl status' systemctl status --no-pager --full "$SERVICE"
+  if command -v journalctl >/dev/null 2>&1; then
+    diagnostic_command 'recent service journal' journalctl --no-pager --output=short-iso -n 80 -u "$SERVICE"
+  else
+    printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): journalctl is unavailable.\n' >&2
+  fi
+  if command -v ss >/dev/null 2>&1; then
+    diagnostic_command 'backend listening socket' ss -ltn 'sport = :8765'
+  else
+    printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): ss is unavailable.\n' >&2
+  fi
+  if payload=$(curl --fail --silent --show-error --max-time 2 --write-out $'\n%{http_code}' \
+    http://127.0.0.1:8765/api/v1/health 2>&1); then
+    response_code=${payload##*$'\n'}
+    response_body=${payload%$'\n'*}
+    if [[ "$response_code" == 200 ]] && health_payload_valid "$response_body"; then
+      printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): endpoint returned HTTP 200 with the expected health schema.\n' >&2
+    else
+      printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): endpoint returned HTTP %s with invalid health JSON/schema; response body withheld.\n' \
+        "$response_code" >&2
+    fi
+  else
+    response_code=${payload##*$'\n'}
+    if [[ "$response_code" =~ ^[0-9]{3}$ ]]; then
+      response_body=${payload%$'\n'*}
+      printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): final health request returned HTTP %s; ' \
+        "$response_code" >&2
+    else
+      response_body=$payload
+      printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): final health request failed: ' >&2
+    fi
+    if ! printf '%s\n' "$response_body" | sanitize_diagnostics >&2; then
+      printf '[NOVYRA release] DIAGNOSTIC (phase=backend-health): health request error sanitization failed.\n' >&2
+    fi
+  fi
+}
+
 health_backend_direct() {
-  local payload
-  systemctl is-active --quiet "$SERVICE" || return 1
-  payload=$(curl --fail --silent --show-error --max-time 6 http://127.0.0.1:8765/api/v1/health) || return 1
-  python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("data",{}).get("status")=="ok" and d.get("meta",{}).get("api_version")=="v1" else 1)' <<< "$payload"
+  local timeout=30 deadline active_state='inactive' last_health='service is not active'
+  local payload response_code response_body
+  local poll_interval=1
+  if [[ "$TEST_MODE" == 1 ]]; then timeout=2; fi
+  deadline=$((SECONDS + timeout))
+  while (( SECONDS < deadline )); do
+    active_state=$(systemctl is-active "$SERVICE" 2>/dev/null || true)
+    [[ -n "$active_state" ]] || active_state='unknown'
+    if [[ "$active_state" == active ]]; then
+      if payload=$(curl --fail --silent --max-time 2 --write-out $'\n%{http_code}' \
+        http://127.0.0.1:8765/api/v1/health 2>/dev/null); then
+        response_code=${payload##*$'\n'}
+        response_body=${payload%$'\n'*}
+        if [[ "$response_code" == 200 ]] && health_payload_valid "$response_body"; then
+          return 0
+        fi
+        last_health="endpoint returned HTTP $response_code with invalid JSON or an unexpected health schema"
+      else
+        last_health='health endpoint connection or HTTP request failed'
+      fi
+    else
+      last_health='request not attempted because the service is not active'
+    fi
+    sleep "$poll_interval"
+  done
+  backend_health_diagnostics "$active_state" "$last_health"
+  return 1
 }
 
 health_frontend_and_proxy() {
+  local payload
   systemctl is-active --quiet "$NGINX_SERVICE" || return 1
   curl --fail --silent --show-error --max-time 6 http://127.0.0.1:8088/ >/dev/null || return 1
-  curl --fail --silent --show-error --max-time 6 http://127.0.0.1:8088/api/v1/health |
-    python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("data",{}).get("status")=="ok" else 1)'
+  payload=$(curl --fail --silent --show-error --max-time 6 http://127.0.0.1:8088/api/v1/health) || return 1
+  health_payload_valid "$payload"
 }
 
 health_frontend_only() {

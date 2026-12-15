@@ -43,6 +43,10 @@ curl --fail --silent http://127.0.0.1:8088/api/v1/health
 
 The service uses a dynamic unprivileged user and strict systemd sandboxing. Missing OS inventory access should be reported as partial/unavailable, not repaired by running the service as root or adding capabilities. Capture systemd/Nginx versions and logs for the isolated Debian validation report.
 
+After an activation health timeout, inspect the timestamped `/var/log/novyra/installer.log` diagnostics: they include bounded readiness polling results, selected systemd properties (not the unit's environment), `systemctl status`, recent sanitized journal lines, port 8765 socket status, and a schema-only final health result. Preserve the reported unit state and journal before retrying; do not infer an application startup exception from connection refusal alone.
+
+On a failed **first** install, `current`/`previous` are intentionally absent, the service is stopped, and newly created service enablement/unit and Nginx site configuration are removed. The `.maintenance` marker remains because no known-good release exists. The removed enablement link is expected cleanup, not a diagnosis of the backend failure. Correct the reported issue, preserve the logs, and retry installation; do not fabricate a previous pointer or manually enable the incomplete unit.
+
 ## Failed update or rollback
 
 1. Stop further update attempts and preserve the installer log, all release directories, and both pointers.

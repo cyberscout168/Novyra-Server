@@ -11,6 +11,8 @@ Rollback validates the target release marker, SHA-256 manifest (for unified rele
 
 The initial historical release is frontend-only and has no backend manifest. It may be restored as a legacy fallback; the backend unit is stopped and disabled, so Live API data is unavailable in that release. New unified releases can be rolled back to the retained legacy frontend until that release is no longer the previous pointer.
 
+If a first install fails backend readiness, there is no previous release to restore. The helper removes the active pointers, stops the backend, and keeps `.maintenance`; installer cleanup then removes the unit/enablement and temporary Nginx site it created, and validates/reloads Nginx. This is a safe deactivated state, not a healthy installation. Retain the installer log and systemd journal, fix the cause, then rerun the documented install command; do not create a fake previous release.
+
 If status reports an invalid link or integrity manifest, stop and preserve both release directories. Inspect before taking action:
 
 ```sh

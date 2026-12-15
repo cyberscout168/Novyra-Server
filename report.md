@@ -446,6 +446,23 @@ At that checkpoint no actual install or bootstrap command was executed. No isola
 
 ---
 
+# Backend startup failure — source-audit findings before remediation
+
+The supplied VM output establishes that the backend health URL refused a TCP connection during the helper's `backend-health` phase. It does not include the installed unit, `systemctl show/status`, or service journal, so the process-level cause (startup exception, permission/path issue, or a readiness race) cannot yet be confirmed.
+
+Source review confirms an orchestration defect: `health_backend_direct()` checks `systemctl is-active` and makes only one curl request immediately after `systemctl restart`; it has no readiness polling and collects no systemd/journal/socket diagnostics when the request fails. The application entrypoint (`python -m backend.app`), fixed loopback bind (`127.0.0.1:8765`), unit `ExecStart`/`WorkingDirectory` pointer, and documented health schema are consistent by inspection; this does not prove the installed VM unit or runtime is correct.
+
+The removed enablement link is explained by the first-install failure cleanup path: when this install created the enablement, failed first-install recovery stops the backend and leaves maintenance active, then installer EXIT cleanup disables/removes the newly created unit. That is the expected deactivated state, not evidence of why the backend failed to bind. Debian integration remains necessary to confirm it.
+
+## Source-level remediation
+
+- Replaced the single immediate backend probe with bounded readiness polling (30 seconds in production; 2 seconds only in isolated Test Mode). Readiness requires HTTP 200 and the complete documented `data.status == "ok"` / `meta.api_version == "v1"` contract. Neither inactive services nor invalid responses are accepted as healthy.
+- On timeout, the helper reports the last service/health observation and captures `systemctl is-active`, selected `systemctl show` properties (not `Environment`), `systemctl status`, recent journal lines, port 8765 listening sockets when `ss` is available, and a final HTTP/schema classification. Service output is redacted and response bodies are withheld. Test Mode requires isolated `journalctl` and `ss` mocks.
+- First-install EXIT cleanup now validates and reloads Nginx after removing a newly created site, in addition to disabling/removing a newly created backend unit. This prevents a stale in-memory temporary site while retaining `.maintenance` and no release pointers when no known-good release exists.
+- Added mocked regression scenarios for a transient readiness delay, timeout diagnostics, invalid health schema, and first-install service/Nginx cleanup. These deployment harness scenarios have not been executed because the prompt prohibits running the harness on the DevPC.
+
+The code-level readiness defect is confirmed, but the **actual process-level reason the VM backend did not bind remains unresolved**: the submitted output lacks the installed unit and journal/status output. The template's `python -m backend.app`, working directory, fixed `127.0.0.1:8765` bind, and expected health schema are consistent by source inspection only. The timeout diagnostics are intended to capture the evidence needed in the isolated VM.
+
 # Newly reported npm installation failure — root-cause report and fix
 
 The reported Debian 13 failure is traced to `run_as_build_user()` in `install.sh`: its clean environment assigns both `NPM_CONFIG_USERCONFIG` and `NPM_CONFIG_GLOBALCONFIG` to `/dev/null`. The supplied npm 9.2.0 error identifies these as the same config path being loaded twice; the supplied manual `npm ci` success outside this environment is consistent with that collision. This is a confirmed configuration defect, not evidence of a package-lock or dependency-resolution failure.
@@ -476,6 +493,10 @@ Environment: Windows DevPC, Node.js 26.12.1, npm 11.20.0, Git Bash 5.3.20. No in
 No actual `npm ci` was run on the DevPC. An additional Git Bash helper probe could not validate POSIX permission modes on the Windows filesystem; it left no temporary files. The Debian-only behavior test is the required verification for npm 9.2.0 and root-to-build-user permissions.
 
 The npm root cause is fixed in source, but Debian verification remains mandatory before claiming the installation issue resolved in its target environment. `v1.0.0-rc.1` release gates remain **NOT PASSED**. The earlier activation incident's exact failing command remains unknown without its original log.
+
+## Backend remediation validation
+
+Validation for these changes: `npm.cmd test` passed all 25 tests; `npm.cmd run typecheck`, `npm.cmd run build`, Git Bash syntax checks for the installer, release helper, and shell regression scripts, a focused diagnostic-redaction probe, and `git diff --check` also passed. The new behavior-based installer/release smoke harness was not run because it performs deployment orchestration, and the DevPC is explicitly prohibited for that test. Python backend tests, systemd/Nginx checks, and Debian 13 fresh-install/upgrade/rollback matrix remain **DEFERRED**: no isolated Debian guest or actual installed-unit/journal evidence was provided. The actual backend startup root cause and release readiness are therefore **NOT CONFIRMED**.
 
 # Release Activation & Recovery Engineering Fix
 

@@ -140,9 +140,14 @@ case "$action" in
       *) exit 1 ;;
     esac
     ;;
-  is-enabled) [[ -f "$MOCK_ROOT/systemd-enabled" ]] ;;
-  enable) touch "$MOCK_ROOT/systemd-enabled" ;;
-  disable) rm -f -- "$MOCK_ROOT/systemd-enabled" ;;
+  is-enabled) [[ -f "$MOCK_BASE_DIR/systemd-enabled" ]] ;;
+  enable) touch "$MOCK_BASE_DIR/systemd-enabled" ;;
+  disable) rm -f -- "$MOCK_BASE_DIR/systemd-enabled" ;;
+  show)
+    printf 'LoadState=loaded\nActiveState=%s\nSubState=running\nResult=success\nUser=novyra\nGroup=novyra\nWorkingDirectory=%s\nFragmentPath=novyra-backend.service\nExecStart=/release/.venv/bin/python -m backend.app\n' \
+      "$([[ -f "$MOCK_BACKEND_ACTIVE_FILE" ]] && printf active || printf inactive)" "$MOCK_BASE_DIR/current"
+    ;;
+  status) printf 'mock novyra-backend.service status\n' ;;
   daemon-reload) ;;
   start|restart)
     case "$unit" in
@@ -174,6 +179,11 @@ case "$action" in
       exit 1
     fi
     [[ "$unit" == nginx || "$unit" == nginx.service ]] || exit 2
+    if [[ "${MOCK_REQUIRE_NGINX_CLEANUP_RELOAD:-0}" == 1 &&
+          ! -e "$NOVYRA_NGINX_AVAILABLE_DIR/novyra-server.conf" &&
+          ! -L "$NOVYRA_NGINX_ENABLED_DIR/novyra-server.conf" ]]; then
+      touch "$MOCK_ROOT/nginx-cleanup-reloaded"
+    fi
     touch "$MOCK_NGINX_ACTIVE_FILE"
     ;;
   *) exit 2 ;;
@@ -200,7 +210,10 @@ set -euo pipefail
 if [[ "${1:-}" == -c ]]; then
   case "${2:-}" in
     *sys.version_info*) printf '3.11\n' ;;
-    *"import json"*) cat >/dev/null ;;
+    *"import json"*)
+      health_payload=$(cat)
+      [[ "$health_payload" == *'"status":"ok"'* && "$health_payload" == *'"api_version":"v1"'* ]]
+      ;;
     *"from backend.app.main"*) ;;
     *) exit 0 ;;
   esac
@@ -228,20 +241,52 @@ MOCK_PYTHON
 cat > "$MOCK_BIN/curl" <<'MOCK_CURL'
 #!/usr/bin/env bash
 set -euo pipefail
-for arg in "$@"; do url=$arg; done
-if [[ "$url" == */api/v1/health && "${MOCK_CURL_FAIL_HEALTH:-0}" == 1 && ! -e "$MOCK_ROOT/health-failed" ]]; then
-  touch "$MOCK_ROOT/health-failed"
-  exit 22
+write_out=0
+for arg in "$@"; do
+  [[ "$arg" != --write-out ]] || write_out=1
+  url=$arg
+done
+if [[ "$url" == */api/v1/health ]]; then
+  health_call_count=0
+  [[ ! -f "$MOCK_ROOT/health-call-count" ]] || health_call_count=$(<"$MOCK_ROOT/health-call-count")
+  health_call_count=$((health_call_count + 1))
+  printf '%s\n' "$health_call_count" > "$MOCK_ROOT/health-call-count"
+  if [[ "${MOCK_CURL_FAIL_HEALTH_FIRST_N:-0}" =~ ^[0-9]+$ ]] &&
+     (( health_call_count <= MOCK_CURL_FAIL_HEALTH_FIRST_N )); then
+    printf 'mock backend not ready yet\n' >&2
+    [[ "$write_out" -ne 1 ]] || printf '\n000'
+    exit 22
+  fi
+  if [[ "${MOCK_CURL_INVALID_HEALTH:-0}" == 1 ]]; then
+    printf '{"data":{"status":"degraded"},"meta":{"api_version":"v1"}}\n'
+    [[ "$write_out" -ne 1 ]] || printf '200'
+    exit 0
+  fi
 fi
 if [[ "$url" == */8088/ && "${MOCK_CURL_FAIL_FRONTEND:-0}" == 1 && ! -e "$MOCK_ROOT/frontend-failed" ]]; then
   touch "$MOCK_ROOT/frontend-failed"
   exit 22
 fi
 case "$url" in
-  */api/v1/health) printf '{"data":{"status":"ok"},"meta":{"api_version":"v1"}}\n' ;;
+  */api/v1/health)
+    printf '{"data":{"status":"ok"},"meta":{"api_version":"v1"}}\n'
+    [[ "$write_out" -ne 1 ]] || printf '200'
+    ;;
   *) printf '<html><body>NOVYRA fixture</body></html>\n' ;;
 esac
 MOCK_CURL
+cat > "$MOCK_BIN/journalctl" <<'MOCK_JOURNALCTL'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'journalctl %s\n' "$*" >> "$MOCK_LOG"
+printf 'mock journal token=mock-secret-marker Authorization: Bearer mock-bearer {"token":"json-secret-marker"}\n'
+MOCK_JOURNALCTL
+cat > "$MOCK_BIN/ss" <<'MOCK_SS'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'ss %s\n' "$*" >> "$MOCK_LOG"
+printf 'State Recv-Q Send-Q Local Address:Port Peer Address:Port\n'
+MOCK_SS
 cat > "$MOCK_BIN/mktemp" <<'MOCK_MKTEMP'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -254,7 +299,7 @@ if [[ "${1:-}" == "$MOCK_BASE_DIR/.maintenance.tmp.XXXXXX" ]]; then
 fi
 exec "$REAL_MKTEMP" "$@"
 MOCK_MKTEMP
-chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemd-analyze" "$MOCK_BIN/systemctl" "$MOCK_BIN/mv" "$MOCK_BIN/python3" "$MOCK_BIN/curl" "$MOCK_BIN/mktemp"
+chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemd-analyze" "$MOCK_BIN/systemctl" "$MOCK_BIN/mv" "$MOCK_BIN/python3" "$MOCK_BIN/curl" "$MOCK_BIN/journalctl" "$MOCK_BIN/ss" "$MOCK_BIN/mktemp"
 export MOCK_ROOT="$TEST_ROOT"
 export REAL_MKTEMP
 export REAL_MV
@@ -333,7 +378,10 @@ set -e
   fail 'test helper wrote a deployment lock through a base-directory symlink'
 pass 'test mode rejects symlinked base paths before touching managed state'
 
-expect_exit 0 'install' install >/dev/null
+rm -f -- "$MOCK_ROOT/health-call-count"
+export MOCK_CURL_FAIL_HEALTH_FIRST_N=1
+expect_exit 0 'install with transient backend readiness delay' install >/dev/null
+unset MOCK_CURL_FAIL_HEALTH_FIRST_N
 FIRST_SHA=$(git -C "$INSTALL_ROOT/repository" rev-parse HEAD)
 FIRST_LINK=$(readlink "$INSTALL_ROOT/current")
 [[ "$FIRST_LINK" == "releases/release-$FIRST_SHA" ]] || fail 'first install did not activate the built commit'
@@ -354,7 +402,7 @@ esac
   fail 'installer/helper locks were not contained in the test root'
 mkdir "$TEST_ROOT/systemd-verify"
 cp "$TEST_ROOT/systemd/novyra-backend.service" "$TEST_ROOT/systemd-verify/novyra-backend.service"
-pass 'first-time clone, contained venv symlink validation, build, release, Nginx test, and activation'
+pass 'first install retries transient backend readiness; contained venv symlink validation and health activation pass'
 
 lock_escape=$(expect_helper_exit 1 "$FIRST_SHA" 'test lock isolation' /run/lock)
 [[ "$lock_escape" == *'phase=test-isolation'* &&
@@ -432,6 +480,7 @@ first_failure_output=$(NOVYRA_BASE_DIR="$FIRST_FAILURE_ROOT/install" \
   NOVYRA_NGINX_ENABLED_DIR="$FIRST_FAILURE_ROOT/nginx/enabled" \
   NOVYRA_SYSTEMD_UNIT_DIR="$FIRST_FAILURE_ROOT/systemd" \
   MOCK_BASE_DIR="$FIRST_FAILURE_ROOT/install" \
+  MOCK_REQUIRE_NGINX_CLEANUP_RELOAD=1 \
   MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART=1 \
   "$BASH_BIN" "$PROJECT_DIR/install.sh" install 2>&1)
 first_failure_status=$?
@@ -443,6 +492,13 @@ set -e
   fail 'failed first install created a fake previous release pointer'
 [[ -f "$FIRST_FAILURE_ROOT/install/.maintenance" ]] ||
   fail 'failed first install removed maintenance without a known-good release'
+[[ ! -e "$FIRST_FAILURE_ROOT/install/systemd-enabled" &&
+   ! -e "$FIRST_FAILURE_ROOT/systemd/novyra-backend.service" ]] ||
+  fail 'failed first install left a stale backend enablement or unit file'
+[[ ! -e "$FIRST_FAILURE_ROOT/nginx/available/novyra-server.conf" &&
+   ! -L "$FIRST_FAILURE_ROOT/nginx/enabled/novyra-server.conf" &&
+   -f "$MOCK_ROOT/nginx-cleanup-reloaded" ]] ||
+  fail 'failed first install did not remove and reload its temporary Nginx site'
 [[ "$first_failure_output" == *'no previous release exists and maintenance remains active'* ]] ||
   fail 'first-install recovery result was not reported'
 pass 'first-install failure deactivates the staged release without a fake previous pointer'
@@ -510,13 +566,36 @@ interrupted_activation=$(expect_exit 7 'interrupted activation' update)
 unset MOCK_SYSTEMCTL_INTERRUPT_ON_RESTART
 pass 'SIGTERM during activation triggers recovery and preserves the original interruption'
 
-export MOCK_CURL_FAIL_HEALTH=1
+rm -f -- "$MOCK_ROOT/health-call-count"
+export MOCK_CURL_FAIL_HEALTH_FIRST_N=2
 health_failure=$(expect_exit 7 'backend health failure' update)
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'backend health failure did not restore the prior release'
 [[ "$health_failure" == *'Automatic recovery succeeded; the previous release is healthy.'* ]] ||
   fail 'backend health failure recovery was not reported healthy'
-unset MOCK_CURL_FAIL_HEALTH
-pass 'health-check failure restores the prior release'
+[[ "$health_failure" == *'readiness timed out'* &&
+   "$health_failure" == *'recent service journal'* &&
+   "$health_failure" == *'backend listening socket'* ]] ||
+  fail 'backend readiness timeout did not collect systemd, journal, and socket diagnostics'
+[[ "$health_failure" == *'token=[REDACTED]'* &&
+   "$health_failure" == *'Bearer [REDACTED]'* &&
+   "$health_failure" == *'"token":"[REDACTED]"'* &&
+   "$health_failure" != *'mock-secret-marker'* &&
+   "$health_failure" != *'mock-bearer'* &&
+   "$health_failure" != *'json-secret-marker'* ]] ||
+  fail 'backend readiness diagnostics did not redact sensitive journal values'
+unset MOCK_CURL_FAIL_HEALTH_FIRST_N
+pass 'backend readiness timeout collects sanitized diagnostics and restores the prior release'
+
+export MOCK_CURL_INVALID_HEALTH=1
+invalid_health=$(expect_exit 7 'invalid backend health response' update)
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] ||
+  fail 'invalid backend health response did not restore the prior release pointer'
+[[ "$invalid_health" == *'invalid JSON or an unexpected health schema'* &&
+   "$invalid_health" == *'HTTP 200 with invalid health JSON/schema'* &&
+   "$invalid_health" == *'recovery is incomplete'* ]] ||
+  fail 'invalid backend health response was accepted or not diagnosed'
+unset MOCK_CURL_INVALID_HEALTH
+pass 'invalid backend health schema is rejected and leaves maintenance active when recovery health fails'
 
 export MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART_ALWAYS=1
 recovery_failure=$(expect_exit 7 'automatic recovery failure' update)

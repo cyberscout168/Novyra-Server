@@ -82,3 +82,13 @@
 - [x] Run available Node tests, TypeScript typecheck, frontend production build, Bash syntax checks, and `git diff --check`; see the latest npm incident entry in `report.md`.
 - [ ] Run `tests/build-user-config.sh` with Debian 13/npm 9.2.0 in an isolated disposable environment; no such environment is available, and real `npm ci` was not run on the DevPC.
 - [ ] Re-run full installer activation/recovery and end-to-end tests only inside the isolated Debian environment; do not claim release readiness while these gates are deferred.
+
+## Backend startup / readiness incident
+
+- [x] Source-audit the service template, Python entrypoint/package layout, fixed bind address/port, health response contract, activation order, and first-install cleanup path.
+- [x] Replace the one-shot immediate backend probe with bounded readiness polling and failure diagnostics; maintain strict HTTP/schema validation and sanitize diagnostic output.
+- [x] Reload Nginx after failed first-install cleanup removes a newly created site; verify source path removes only newly created backend enablement/unit and leaves maintenance with no release pointers.
+- [x] Add mocked regression scenarios for transient readiness, invalid health schema, timeout diagnostics, and first-install service/Nginx cleanup.
+- [ ] Run the modified installer/release smoke harness only in isolated Debian 13; explicitly prohibited on DevPC.
+- [ ] Obtain actual VM `systemctl cat/show/status novyra-backend.service`, recent journal, `ss` port 8765, and sanitized installer log to confirm why the observed backend failed to bind.
+- [ ] Verify fresh install, upgrade, activation, rollback, first-install recovery, and Nginx/systemd state in an isolated Debian snapshot; release gates remain NOT PASSED.

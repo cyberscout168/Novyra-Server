@@ -58,7 +58,7 @@ test('activation enters maintenance and restores both pointers after failure', (
   assert.match(activation, /recover_previous/);
   assert.match(activation, /Automatic recovery succeeded; the previous release is healthy/i);
   assert.match(activation, /health_frontend_and_proxy/);
-  assert.match(activation, /curl.*127\.0\.0\.1:8765/);
+  assert.match(activation, /curl[\s\S]*?127\.0\.0\.1:8765/);
   assert.match(activation, /curl.*127\.0\.0\.1:8088/);
   assert.match(installer, /activate_release "\$previous"/);
 });
@@ -115,7 +115,32 @@ test('installer smoke harness exercises activation and recovery failure paths', 
   assert.match(smoke, /divergence refusal/);
   assert.match(smoke, /MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART/);
   assert.match(smoke, /MOCK_CURL_FAIL_HEALTH/);
-  assert.match(smoke, /health-check failure restores the prior release/);
+  assert.match(smoke, /backend readiness timeout collects sanitized diagnostics and restores the prior release/);
+});
+
+test('backend readiness is bounded, schema-checked, and diagnosed without exposing response bodies', () => {
+  assert.match(activation, /local timeout=30/);
+  assert.match(activation, /health_payload_valid/);
+  assert.match(activation, /response_code" == 200/);
+  assert.match(activation, /systemctl show/);
+  assert.match(activation, /systemctl status/);
+  assert.match(activation, /recent service journal/);
+  assert.match(activation, /ss -ltn 'sport = :8765'/);
+  assert.match(activation, /response body withheld/);
+  assert.match(activation, /for required_mock in systemctl systemd-analyze nginx curl journalctl ss/);
+  assert.match(smoke, /install with transient backend readiness delay/);
+  assert.match(smoke, /MOCK_CURL_INVALID_HEALTH/);
+  assert.match(smoke, /recent service journal/);
+  assert.match(smoke, /backend listening socket/);
+  assert.match(smoke, /mock-secret-marker/);
+  assert.match(smoke, /backend readiness diagnostics did not redact sensitive journal values/);
+});
+
+test('failed first install removes temporary service and Nginx state safely', () => {
+  assert.match(installer, /Removed and reloaded the temporary Nginx site/);
+  assert.match(smoke, /failed first install left a stale backend enablement or unit file/);
+  assert.match(smoke, /failed first install did not remove and reload its temporary Nginx site/);
+  assert.match(smoke, /is-enabled\) \[\[ -f "\$MOCK_BASE_DIR\/systemd-enabled" \]\]/);
 });
 
 test('npm build commands use distinct private configs and have an isolated Debian regression test', () => {
