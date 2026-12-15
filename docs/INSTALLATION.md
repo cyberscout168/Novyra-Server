@@ -2,15 +2,23 @@
 
 ## Status and environment
 
-The installer deploys one commit-addressed release containing the static Control Center and the read-only Python inventory API. It does not install Debian, configure a router/firewall, or provide general remote administration. The installer is intended for Debian, requires root for managed deployment paths and systemd/Nginx configuration, and runs Git, npm, and Python build steps as the invoking non-root account.
+The deployment uses one commit-addressed release containing the static Control Center and the read-only Python inventory API. It does not install Debian, configure a router/firewall, or provide general remote administration. The lower-level installer requires root for managed paths and systemd/Nginx configuration, and runs Git, npm, and Python build steps as the invoking non-root account. The separate bootstrap currently supports Debian 13 (Trixie) amd64 only.
 
 Real install and integration validation is required in an isolated Debian VM/disposable machine with a separate OS, filesystem, isolated network, and recoverable snapshot. The current project report records that environment as unavailable, so this guide describes implementation behavior and is not evidence that installation passed.
 
 Do not install or integration-test NOVYRA on a DevPC or production host. Until the Debian gate passes, use the commands below only inside the required disposable Debian environment.
 
-## Prerequisites
+## Bootstrap and prerequisites
 
-Install through your normal trusted OS process: Git, Node.js/npm satisfying `package.json`, Python 3.11+, `python3-venv`, pip, Nginx, systemd, curl, util-linux (`flock`), and coreutils (`sha256sum`). The installer does not install packages. Backend Python dependencies are installed into a release-local virtual environment using the declared ranges in `pyproject.toml`; pip's caller environment is cleared and the HTTPS PyPI index is selected, but the dependencies are not hash-locked and source commits are not signed/verified, which remain release risks.
+From a normal account with the repository checkout, run:
+
+```sh
+sudo bash bootstrap.sh
+```
+
+The bootstrap requires `SUDO_USER` to identify the original non-root account; direct root use requires an explicit `NOVYRA_BUILD_USER`. It verifies Debian 13 (Trixie) amd64, checks Node.js against the actual `package.json` engine range and Python against `pyproject.toml`, and installs only missing supported Debian packages. It uses configured APT sources without modifying them, refuses package transactions that would remove or upgrade packages, and does not replace an already-present incompatible Node.js/Python runtime. If dependencies are already present, it skips APT operations. Build steps and the installer are run from a filtered environment so caller path overrides do not redirect managed install locations.
+
+The bootstrap prerequisites are Git, a supported Node.js/npm pair, Python 3.11+, `python3-venv`, pip, Nginx, systemd, curl, util-linux, coreutils, findutils, and CA certificates. It does not add compiler toolchains because the current amd64 backend dependency set is expected to use published Python wheels; a source build or dependency set requiring native compilation is not covered. The bootstrap does not modify package sources or install packages beyond the missing prerequisites. Backend Python dependencies are installed into a release-local virtual environment using the declared ranges in `pyproject.toml`; pip's caller environment is cleared and the HTTPS PyPI index is selected, but the dependencies are not hash-locked and source commits are not signed/verified, which remain release risks.
 
 ## Install
 
@@ -20,7 +28,7 @@ From a normal account with the official repository checkout, run:
 sudo ./install.sh install
 ```
 
-The installer verifies the official origin, `main` branch, clean worktree, and fast-forward-only history; runs the frontend typecheck/build; syntax-checks the backend; assembles the frontend and backend into one commit-named staged release; creates and validates its Python environment; creates a SHA-256 content manifest; validates release permissions; validates Nginx configuration; then activates the release under a maintenance guard. A health failure restores the prior pointers and service state. Releases are retained; the last known-good release is not removed.
+The installer verifies the official origin, `main` branch, clean worktree, and fast-forward-only history; runs the frontend typecheck/build; syntax-checks the backend; assembles the frontend and backend into one commit-named staged release; creates its Python environment with copied interpreter files; and creates a deterministic manifest of file hashes, object types, permissions, owners, and relative symlink targets. Only contained relative symlinks under `.venv` are allowed. Broken, absolute, escaping, cyclic, or unexpected symlinks, hard links, special files, and unmanifested content are rejected. It validates release permissions and Nginx configuration, then activates the release under a maintenance guard. A health failure restores the prior pointers and service state. Releases are retained; the last known-good release is not removed. Previously installed unified releases using the earlier SHA-256 text manifest remain eligible for validation/rollback under the earlier no-symlink policy.
 
 ## Installed paths and services
 

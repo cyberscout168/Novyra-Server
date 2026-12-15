@@ -50,3 +50,14 @@
 - [x] Push the task commits on the authorized `main` branch and verify remote HEAD at `a8eb35624808fd803c9e834738b254eb4a811218`.
 - [x] Task commits: 03.10 `4f1eb48edae31752c5df072ceff9d25ef2631b55`; 03.11 `12679ead2d33caf1025b68857c36cf59941d1780`; 03.12 `a8eb35624808fd803c9e834738b254eb4a811218`.
 - [ ] `v1.0.0-rc.1` release gates: NOT PASSED while mandatory Debian integration and rollback validation remain deferred.
+
+## Installer reliability and automated preflight
+
+- [x] Add a Debian 13 (Trixie) amd64 bootstrap that preserves the original non-root build account, validates runtime candidates, installs only missing packages with APT removals disabled, and filters the privileged installer environment.
+- [x] Replace release symlink rejection and permission-mode false positives with a complete metadata manifest; allow only contained relative symlinks under `.venv`, and reject unsafe links, hard links, special files, and unmanifested content.
+- [x] Preserve rollback compatibility for prior unified releases using the earlier SHA-256 text manifest, while enforcing the earlier no-symlink rule.
+- [x] Add focused Python manifest failure-path tests, update the mocked installer harness, and document bootstrap/release behavior and limits.
+- [x] Run available Node release-contract tests, Git Bash syntax checks, and whitespace validation; see the latest Installer Reliability entry in `report.md`.
+- [ ] Execute the Python manifest tests and installer failure-path harness in isolated Debian 13 amd64 with a recoverable snapshot.
+- [ ] Run bootstrap package preflight, missing-package install, idempotence, and failure cases in isolated Debian 13 amd64; no bootstrap or installer was run on the DevPC.
+- [ ] Complete Debian Nginx/systemd/API, update, and automatic/manual rollback validation; release gates remain NOT PASSED.

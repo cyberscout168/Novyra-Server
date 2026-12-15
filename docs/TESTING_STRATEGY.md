@@ -10,14 +10,15 @@ The current developer environment is Windows with Node.js 26.12.1, npm 11.20.0, 
 
 | Check | Result |
 | --- | --- |
-| `npm.cmd test` | PASS — 19 frontend and static release/security contract tests |
+| `npm.cmd test` | PASS — 21 frontend and static release/security contract tests |
 | `npm.cmd run typecheck` | PASS |
 | `npm.cmd run build` | PASS — Vite production bundle |
-| Git Bash `bash -n install.sh tests/installer-smoke.sh deploy/release-activate.sh` | PASS |
+| Git Bash `bash -n install.sh bootstrap.sh tests/installer-smoke.sh deploy/release-activate.sh` | PASS — syntax only; none of these scripts were executed |
 | `git diff --check` | PASS |
-| `tests/installer-smoke.sh` | DEFERRED — help, invalid-command, and uninstalled-status checks pass; exit 77 occurs before symlink-dependent deployment cases |
-| Python backend unit/syntax/static checks | DEFERRED — no usable Python interpreter or pytest in this workspace |
+| `tests/installer-smoke.sh` | DEFERRED — not run for this task because it executes the installer; deployment cases also require POSIX symlink support |
+| Python backend and new release-manifest unit tests | DEFERRED — only Windows Store Python launchers are available; no usable interpreter or pytest |
 | ShellCheck | DEFERRED — unavailable |
+| Bootstrap preflight/package tests | DEFERRED — bootstrap was not run; no isolated Debian 13 amd64 VM with a snapshot is available |
 | Nginx/systemd syntax and behavior | DEFERRED — Linux integration tools are not run on the DevPC |
 
 The release contract tests inspect source/configuration statically. They do not execute release switching or simulate operating-system service behavior.
@@ -38,10 +39,11 @@ Run installation and integration tests only in a disposable Debian VM or machine
 | Live mode response validation, errors, timeout, and no demo fallback | PASS (mocked frontend tests); real backend flow DEFERRED |
 | System restart/recovery and bounded resource behavior | DEFERRED |
 | Unified frontend/backend update | DEFERRED |
-| Mocked activation/health-failure/automatic rollback suite | DEFERRED (symlink gate prevents execution on this filesystem) |
+| Mocked activation/health-failure/automatic rollback suite | DEFERRED (not run because the installer must not be executed on this host; symlink-dependent cases require Linux) |
 | Manual rollback and failure recovery | DEFERRED |
 | Configuration and user-data preservation | DEFERRED (runtime integration); source paths are separate from release directories |
-| Release permissions and integrity | PASS (static contract checks); Debian filesystem/ownership verification DEFERRED |
+| Release permissions and integrity | DEFERRED for the new manifest implementation; source contract checks pass, but Python/Linux behavior was not executed |
+| Debian 13 bootstrap, dependency candidate checks, and idempotence | DEFERRED — requires an isolated Debian 13 amd64 snapshot |
 | Logs and journald retention | DEFERRED |
 | Public/LAN network exposure scan | DEFERRED (static templates bind loopback) |
 | Uninstall | N/A — no supported uninstall command |
@@ -49,3 +51,5 @@ Run installation and integration tests only in a disposable Debian VM or machine
 ## Required release QA
 
 Before approving a release, run frontend tests/typecheck/build, backend tests and Python static checks, ShellCheck and shell syntax, installer/release regression tests, Nginx/systemd verification, dependency/source provenance checks, and the full Debian matrix. Resolve all release-blocking failures, document any deferred result with its exact blocker, and do not mark a gate passed based on source inspection alone.
+
+The current installer-reliability task added focused manifest unit tests and updated the mocked installer harness, but neither was executed on the DevPC. Do not execute `bootstrap.sh`, `install.sh`, or the installer smoke harness outside the required isolated Debian environment.

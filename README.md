@@ -38,7 +38,7 @@ npm run build
 
 ## Installation and operations
 
-The installer does not install OS packages. Its prerequisites, managed paths, and operator commands are documented in [installation](docs/INSTALLATION.md), [service management](docs/SERVICE_MANAGEMENT.md), [updating](docs/UPDATING.md), [rollback](docs/ROLLBACK.md), and [troubleshooting](docs/TROUBLESHOOTING.md). Use these instructions only inside the required disposable Debian test environment until the integration gate is passed.
+[`bootstrap.sh`](bootstrap.sh) is the one-command dependency bootstrap for Debian 13 (Trixie) amd64. It checks the original non-root build account and project runtime requirements, installs only missing Debian packages without changing package sources or removing packages, then invokes the installer with a clean environment. The lower-level installer itself does not install OS packages. Use either only inside the required disposable Debian test environment until the integration gate is passed. See [installation](docs/INSTALLATION.md), [service management](docs/SERVICE_MANAGEMENT.md), [updating](docs/UPDATING.md), [rollback](docs/ROLLBACK.md), and [troubleshooting](docs/TROUBLESHOOTING.md).
 
 ## Documentation
 

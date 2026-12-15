@@ -4,6 +4,8 @@ IFS=$'\n\t'
 
 readonly SERVICE='novyra-backend.service'
 readonly NGINX_SERVICE='nginx.service'
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+MANIFEST_TOOL="$SCRIPT_DIR/release-manifest.py"
 EXPECTED_OWNER=${NOVYRA_RELEASE_EXPECTED_UID:-0}
 
 fail() { printf '[NOVYRA release] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -22,57 +24,37 @@ PREVIOUS_LINK="$BASE_DIR/previous"
 MAINTENANCE_FILE="$BASE_DIR/.maintenance"
 NEW_TARGET="releases/release-$SHA"
 NEW_DIR="$BASE_DIR/$NEW_TARGET"
-LOCK_DIR=${NOVYRA_LOCK_DIR:-/run/lock}
+LOCK_DIR='/run/lock'
+if [[ "${NOVYRA_TEST_MODE:-0}" == 1 ]]; then
+  [[ -n "${NOVYRA_LOCK_DIR:-}" ]] || fail 'Test lock directory must be explicit.'
+  LOCK_DIR=$NOVYRA_LOCK_DIR
+fi
 LOCK_FILE="$LOCK_DIR/novyra-server-deploy.lock"
 
 [[ -d "$BASE_DIR" && ! -L "$BASE_DIR" && -d "$RELEASES_DIR" && ! -L "$RELEASES_DIR" ]] || fail 'Managed base or release directory is absent or unsafe.'
-read -r base_owner base_mode < <(stat -c '%u %a' "$BASE_DIR") || fail 'Cannot inspect managed base-directory permissions.'
+[[ -f "$MANIFEST_TOOL" && ! -L "$MANIFEST_TOOL" ]] || fail 'Release validation helper is missing or unsafe.'
+IFS=' ' read -r base_owner base_mode < <(stat -c '%u %a' "$BASE_DIR") || fail 'Cannot inspect managed base-directory permissions.'
 [[ "$base_owner" == "$EXPECTED_OWNER" ]] || fail 'Managed base directory has unexpected ownership.'
 (( (8#$base_mode & 0022) == 0 )) || fail 'Managed base directory is group- or world-writable.'
+IFS=' ' read -r releases_owner releases_mode < <(stat -c '%u %a' "$RELEASES_DIR") || fail 'Cannot inspect managed release-directory permissions.'
+[[ "$releases_owner" == "$EXPECTED_OWNER" ]] || fail 'Managed release directory has unexpected ownership.'
+(( (8#$releases_mode & 0022) == 0 )) || fail 'Managed release directory is group- or world-writable.'
 mkdir -p -- "$LOCK_DIR"
 exec 9>"$LOCK_FILE"
 flock -n 9 || fail 'Another NOVYRA release operation is in progress.'
 
 validate_release() {
-  local directory=$1 sha=$2 marker owner mode writable symlink unexpected_owner unreadable
-  [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/backend/app/main.py" && -x "$directory/.venv/bin/python" && -f "$directory/.release-manifest.sha256" && -f "$directory/.novyra-release" ]] || return 1
-  IFS= read -r marker < "$directory/.novyra-release" || return 1
-  [[ "$marker" == "$sha" ]] || return 1
-  (cd -- "$directory" && sha256sum --check --status .release-manifest.sha256) || return 1
-  symlink=$(find "$directory" -xdev -type l -print -quit) || return 1
-  [[ -z "$symlink" ]] || return 1
-  read -r owner mode < <(stat -c '%u %a' "$directory") || return 1
-  [[ "$owner" == "$EXPECTED_OWNER" ]] || return 1
-  (( (8#$mode & 0022) == 0 )) || return 1
-  unexpected_owner=$(find "$directory" -xdev ! -uid "$EXPECTED_OWNER" -print -quit) || return 1
-  [[ -z "$unexpected_owner" ]] || return 1
-  writable=$(find "$directory" -xdev -perm /022 -print -quit) || return 1
-  [[ -z "$writable" ]] || return 1
-  unreadable=$(find "$directory" -xdev -type f ! -perm -004 -print -quit) || return 1
-  [[ -z "$unreadable" ]] || return 1
-  unreadable=$(find "$directory" -xdev -type d ! -perm -001 -print -quit) || return 1
-  [[ -z "$unreadable" ]]
+  local directory=$1 sha=$2
+  [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/backend/app/main.py" && -x "$directory/.venv/bin/python" && -f "$directory/.novyra-release" ]] || return 1
+  [[ -f "$directory/.release-manifest.json" || -f "$directory/.release-manifest.sha256" ]] || return 1
+  python3 "$MANIFEST_TOOL" verify "$directory" "$sha" "$EXPECTED_OWNER"
 }
 
 validate_legacy_release() {
-  local directory=$1 sha=$2 marker owner mode writable symlink unexpected_owner unreadable
+  local directory=$1 sha=$2
   [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/.novyra-release" ]] || return 1
   [[ ! -e "$directory/backend" && ! -e "$directory/.venv" ]] || return 1
-  IFS= read -r marker < "$directory/.novyra-release" || return 1
-  [[ "$marker" == "$sha" ]] || return 1
-  symlink=$(find "$directory" -xdev -type l -print -quit) || return 1
-  [[ -z "$symlink" ]] || return 1
-  read -r owner mode < <(stat -c '%u %a' "$directory") || return 1
-  [[ "$owner" == "$EXPECTED_OWNER" ]] || return 1
-  (( (8#$mode & 0022) == 0 )) || return 1
-  unexpected_owner=$(find "$directory" -xdev ! -uid "$EXPECTED_OWNER" -print -quit) || return 1
-  [[ -z "$unexpected_owner" ]] || return 1
-  writable=$(find "$directory" -xdev -perm /022 -print -quit) || return 1
-  [[ -z "$writable" ]] || return 1
-  unreadable=$(find "$directory" -xdev -type f ! -perm -004 -print -quit) || return 1
-  [[ -z "$unreadable" ]] || return 1
-  unreadable=$(find "$directory" -xdev -type d ! -perm -001 -print -quit) || return 1
-  [[ -z "$unreadable" ]]
+  python3 "$MANIFEST_TOOL" verify-legacy "$directory" "$sha" "$EXPECTED_OWNER"
 }
 
 read_link_target() {

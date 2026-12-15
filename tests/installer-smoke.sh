@@ -11,6 +11,7 @@ SEED_DIR="$TEST_ROOT/seed"
 MOCK_BIN="$TEST_ROOT/bin"
 INSTALL_ROOT="$TEST_ROOT/install"
 REAL_MKTEMP=$(command -v mktemp)
+REAL_PYTHON3=$(command -v python3 || true)
 
 cleanup() {
   case "$TEST_ROOT" in
@@ -144,12 +145,17 @@ if [[ "${1:-}" == -c ]]; then
     *) exit 0 ;;
   esac
 elif [[ "${1:-}" == -m && "${2:-}" == venv ]]; then
-  mkdir -p "$3/bin"
-  cat > "$3/bin/python" <<'VENV_PYTHON'
+  if [[ "${3:-}" == --copies ]]; then venv_dir=$4; else venv_dir=$3; fi
+  mkdir -p "$venv_dir/bin" "$venv_dir/lib"
+  ln -s lib "$venv_dir/lib64"
+  cat > "$venv_dir/bin/python" <<'VENV_PYTHON'
 #!/usr/bin/env bash
 exit 0
 VENV_PYTHON
-  chmod +x "$3/bin/python"
+  chmod +x "$venv_dir/bin/python"
+elif [[ "${1:-}" == */release-manifest.py ]]; then
+  [[ -n "$REAL_PYTHON3" ]] || exit 1
+  exec "$REAL_PYTHON3" "$@"
 elif [[ "${1:-}" == - ]]; then
   cat >/dev/null
 fi
@@ -198,6 +204,7 @@ cp "$PROJECT_DIR/deploy/nginx/novyra-server.conf" "$SEED_DIR/deploy/nginx/novyra
 mkdir -p "$SEED_DIR/deploy/systemd" "$SEED_DIR/backend/app"
 cp "$PROJECT_DIR/deploy/systemd/novyra-backend.service.in" "$SEED_DIR/deploy/systemd/novyra-backend.service.in"
 cp "$PROJECT_DIR/deploy/release-activate.sh" "$SEED_DIR/deploy/release-activate.sh"
+cp "$PROJECT_DIR/deploy/release-manifest.py" "$SEED_DIR/deploy/release-manifest.py"
 printf 'from fastapi import FastAPI\napp = FastAPI()\n' > "$SEED_DIR/backend/app/main.py"
 printf '[project]\nname = "novyra-fixture"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n' > "$SEED_DIR/pyproject.toml"
 cat > "$SEED_DIR/package.json" <<'PACKAGE'
@@ -234,8 +241,9 @@ FIRST_SHA=$(git -C "$INSTALL_ROOT/repository" rev-parse HEAD)
 FIRST_LINK=$(readlink "$INSTALL_ROOT/current")
 [[ "$FIRST_LINK" == "releases/release-$FIRST_SHA" ]] || fail 'first install did not activate the built commit'
 [[ -f "$INSTALL_ROOT/releases/release-$FIRST_SHA/index.html" ]] || fail 'first release does not contain index.html'
+[[ -L "$INSTALL_ROOT/releases/release-$FIRST_SHA/.venv/lib64" ]] || fail 'release-local venv did not preserve its contained lib64 alias'
 [[ -L "$TEST_ROOT/nginx/enabled/novyra-server.conf" ]] || fail 'dedicated Nginx site was not enabled'
-pass 'first-time clone, validation, build, release, Nginx test, and activation'
+pass 'first-time clone, contained venv symlink validation, build, release, Nginx test, and activation'
 
 printf 'second commit\n' >> "$SEED_DIR/sample.txt"
 git -C "$SEED_DIR" add sample.txt

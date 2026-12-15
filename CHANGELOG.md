@@ -9,6 +9,7 @@ This changelog records repository changes. It does not imply that a release has 
 - Integrated the Khmer-first Control Center with explicit Demo and Live modes and a validated read-only inventory API client.
 - Added a FastAPI inventory backend with bounded, read-only system collectors.
 - Added commit-addressed frontend/backend release staging, integrity checks, loopback Nginx/systemd templates, readiness checks, and automatic/manual rollback paths.
+- Added a Debian 13 amd64 dependency bootstrap and complete release manifests with narrowly scoped virtual-environment symlink validation.
 - Added frontend, backend-mock, installer-mock, and static release contract tests.
 - Added operational guides for installation, service management, updates, rollback, and troubleshooting.
 

@@ -421,49 +421,20 @@ build_application() {
 }
 
 validate_release_dir() {
-  local directory=$1 expected_sha=$2 marker owner mode writable symlink unexpected_owner unreadable
-  [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/backend/app/main.py" && -x "$directory/.venv/bin/python" && -f "$directory/.release-manifest.sha256" && -f "$directory/.novyra-release" ]] || return 1
-  IFS= read -r marker < "$directory/.novyra-release" || return 1
-  [[ "$marker" == "$expected_sha" ]] || return 1
-  symlink=$(find "$directory" -xdev -type l -print -quit) || return 1
-  [[ -z "$symlink" ]] || return 1
-  if [[ "$TEST_MODE" != 1 ]]; then
-    read -r owner mode < <(stat -c '%u %a' "$directory") || return 1
-    [[ "$owner" == 0 ]] || return 1
-    (( (8#$mode & 0022) == 0 )) || return 1
-    unexpected_owner=$(find "$directory" -xdev ! -uid 0 -print -quit) || return 1
-    [[ -z "$unexpected_owner" ]] || return 1
-  fi
-  writable=$(find "$directory" -xdev -perm /022 -print -quit) || return 1
-  [[ -z "$writable" ]] || return 1
-  unreadable=$(find "$directory" -xdev -type f ! -perm -004 -print -quit) || return 1
-  [[ -z "$unreadable" ]] || return 1
-  unreadable=$(find "$directory" -xdev -type d ! -perm -001 -print -quit) || return 1
-  [[ -z "$unreadable" ]] || return 1
-  (cd -- "$directory" && sha256sum --check --status .release-manifest.sha256)
+  local directory=$1 expected_sha=$2 expected_owner=0
+  [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/backend/app/main.py" && -x "$directory/.venv/bin/python" && ( -f "$directory/.release-manifest.json" || -f "$directory/.release-manifest.sha256" ) && -f "$directory/.novyra-release" ]] || return 1
+  [[ -f "$REPOSITORY_DIR/deploy/release-manifest.py" && ! -L "$REPOSITORY_DIR/deploy/release-manifest.py" ]] || return 1
+  if [[ "$TEST_MODE" == 1 ]]; then expected_owner=${BUILD_UID:-$(id -u)}; fi
+  python3 "$REPOSITORY_DIR/deploy/release-manifest.py" verify "$directory" "$expected_sha" "$expected_owner"
 }
 
 validate_legacy_release_dir() {
-  local directory=$1 expected_sha=$2 marker owner mode writable symlink unexpected_owner unreadable
+  local directory=$1 expected_sha=$2 expected_owner=0
   [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/.novyra-release" ]] || return 1
   [[ ! -e "$directory/backend" && ! -e "$directory/.venv" ]] || return 1
-  IFS= read -r marker < "$directory/.novyra-release" || return 1
-  [[ "$marker" == "$expected_sha" ]] || return 1
-  symlink=$(find "$directory" -xdev -type l -print -quit) || return 1
-  [[ -z "$symlink" ]] || return 1
-  if [[ "$TEST_MODE" != 1 ]]; then
-    read -r owner mode < <(stat -c '%u %a' "$directory") || return 1
-    [[ "$owner" == 0 ]] || return 1
-    (( (8#$mode & 0022) == 0 )) || return 1
-    unexpected_owner=$(find "$directory" -xdev ! -uid 0 -print -quit) || return 1
-    [[ -z "$unexpected_owner" ]] || return 1
-  fi
-  writable=$(find "$directory" -xdev -perm /022 -print -quit) || return 1
-  [[ -z "$writable" ]] || return 1
-  unreadable=$(find "$directory" -xdev -type f ! -perm -004 -print -quit) || return 1
-  [[ -z "$unreadable" ]] || return 1
-  unreadable=$(find "$directory" -xdev -type d ! -perm -001 -print -quit) || return 1
-  [[ -z "$unreadable" ]]
+  [[ -f "$REPOSITORY_DIR/deploy/release-manifest.py" && ! -L "$REPOSITORY_DIR/deploy/release-manifest.py" ]] || return 1
+  if [[ "$TEST_MODE" == 1 ]]; then expected_owner=${BUILD_UID:-$(id -u)}; fi
+  python3 "$REPOSITORY_DIR/deploy/release-manifest.py" verify-legacy "$directory" "$expected_sha" "$expected_owner"
 }
 
 prepare_release() {
@@ -482,10 +453,10 @@ prepare_release() {
   cp -R --preserve=mode,timestamps -- "$REPOSITORY_DIR/backend" "$STAGING_DIR/backend" || die "$EXIT_DEPLOY" 'Could not copy backend source into the staging release.'
   cp --preserve=mode,timestamps -- "$REPOSITORY_DIR/pyproject.toml" "$STAGING_DIR/pyproject.toml" || die "$EXIT_DEPLOY" 'Could not copy backend package metadata into the staging release.'
   chmod 0755 "$STAGING_DIR"
-  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then chown -R "$BUILD_USER:$BUILD_GROUP" "$STAGING_DIR"; fi
+  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then chown -hR "$BUILD_USER:$BUILD_GROUP" -- "$STAGING_DIR"; fi
 
   info "Building the backend runtime inside staged release $sha."
-  run_as_build_user python3 -m venv "$STAGING_DIR/.venv" || die "$EXIT_BUILD" 'Could not create the release-local Python environment.'
+  run_as_build_user python3 -m venv --copies "$STAGING_DIR/.venv" || die "$EXIT_BUILD" 'Could not create the release-local Python environment.'
   run_as_build_user env -i \
     HOME="$BUILD_HOME" \
     PATH='/usr/local/bin:/usr/bin:/bin' \
@@ -501,19 +472,16 @@ prepare_release() {
   run_as_build_user "$STAGING_DIR/.venv/bin/python" -c 'from backend.app.main import app; assert any(route.path == "/api/v1/health" for route in app.routes)' || die "$EXIT_BUILD" 'Backend import or health-route validation failed; the active release was not changed.'
 
   printf '%s\n' "$sha" > "$STAGING_DIR/.novyra-release" || die "$EXIT_DEPLOY" 'Could not write release integrity metadata.'
-  (cd -- "$STAGING_DIR" && find . -type f ! -name .novyra-release ! -name .release-manifest.sha256 -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$STAGING_DIR/.release-manifest.sha256" || die "$EXIT_DEPLOY" 'Could not create the release integrity manifest.'
   chmod -R a-w,go+rX "$STAGING_DIR" || die "$EXIT_DEPLOY" 'Could not make the validated release read-only.'
   chmod 0644 "$STAGING_DIR/.novyra-release"
-  chmod 0644 "$STAGING_DIR/.release-manifest.sha256"
-  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then chown -R root:root "$STAGING_DIR"; fi
+  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then chown -hR root:root -- "$STAGING_DIR"; fi
 
-  local unreadable writable
-  unreadable=$(find "$STAGING_DIR" -type f ! -perm -004 -print -quit)
-  [[ -z "$unreadable" ]] || die "$EXIT_DEPLOY" "Release file is not readable by Nginx/backend: $unreadable"
-  unreadable=$(find "$STAGING_DIR" -type d ! -perm -001 -print -quit)
-  [[ -z "$unreadable" ]] || die "$EXIT_DEPLOY" "Release directory is not traversable by Nginx/backend: $unreadable"
-  writable=$(find "$STAGING_DIR" -xdev -perm /022 -print -quit)
-  [[ -z "$writable" ]] || die "$EXIT_DEPLOY" "Release path is group/world-writable: $writable"
+  local expected_owner=0
+  if [[ "$TEST_MODE" == 1 ]]; then expected_owner=${BUILD_UID:-$(id -u)}; fi
+  chmod 0755 "$STAGING_DIR" || die "$EXIT_DEPLOY" 'Could not prepare the staging directory for manifest creation.'
+  [[ -f "$REPOSITORY_DIR/deploy/release-manifest.py" && ! -L "$REPOSITORY_DIR/deploy/release-manifest.py" ]] || die "$EXIT_DEPLOY" 'Release validation helper is missing or unsafe.'
+  python3 "$REPOSITORY_DIR/deploy/release-manifest.py" create "$STAGING_DIR" "$sha" "$expected_owner" || die "$EXIT_DEPLOY" 'Could not create the validated release integrity manifest.'
+  chmod 0555 "$STAGING_DIR" || die "$EXIT_DEPLOY" 'Could not make the release root read-only.'
   validate_release_dir "$STAGING_DIR" "$sha" || die "$EXIT_DEPLOY" 'The staged frontend/backend release failed integrity validation.'
   mv -- "$STAGING_DIR" "$release_dir" || die "$EXIT_DEPLOY" 'Could not atomically finalize the validated release.'
   STAGING_DIR=''

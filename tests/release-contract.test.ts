@@ -6,18 +6,46 @@ const activation = await readFile(new URL('../deploy/release-activate.sh', impor
 const service = await readFile(new URL('../deploy/systemd/novyra-backend.service.in', import.meta.url), 'utf8');
 const nginx = await readFile(new URL('../deploy/nginx/novyra-server.conf', import.meta.url), 'utf8');
 const installer = await readFile(new URL('../install.sh', import.meta.url), 'utf8');
+const bootstrap = await readFile(new URL('../bootstrap.sh', import.meta.url), 'utf8');
+const manifest = await readFile(new URL('../deploy/release-manifest.py', import.meta.url), 'utf8');
 const smoke = await readFile(new URL('./installer-smoke.sh', import.meta.url), 'utf8');
 
-test('release helper validates manifest and file permissions before switching', () => {
-  assert.match(activation, /sha256sum --check --status \.release-manifest\.sha256/);
-  assert.match(activation, /-perm \/022/);
-  assert.match(activation, /-type l -print -quit/);
-  assert.match(activation, /unexpected_owner/);
-  assert.match(activation, /unreadable/);
+test('release helper validates complete manifest metadata before switching', () => {
+  assert.match(activation, /python3 "\$MANIFEST_TOOL" verify/);
+  assert.match(activation, /MANIFEST_TOOL="\$SCRIPT_DIR\/release-manifest\.py"/);
+  assert.match(manifest, /release contents or metadata do not match the manifest/);
+  assert.match(manifest, /unexpected hard links/);
+  assert.match(manifest, /O_NOFOLLOW/);
+  assert.match(manifest, /unsupported special file in release/);
   assert.match(installer, /release integrity manifest/);
-  assert.match(installer, /-type l -print -quit/);
+  assert.match(installer, /release-manifest\.py" create/);
+  assert.match(installer, /IFS=' ' read -r base_owner base_mode/);
+  assert.match(installer, /IFS=' ' read -r releases_owner releases_mode/);
+  assert.match(activation, /IFS=' ' read -r base_owner base_mode/);
+  assert.match(activation, /IFS=' ' read -r releases_owner releases_mode/);
+  assert.match(activation, /LOCK_DIR='\/run\/lock'/);
   assert.match(installer, /BASE_DIR must not be group- or world-writable/);
   assert.match(installer, /Validated unified frontend\/backend release/);
+});
+
+test('release validator accepts only contained relative virtual-environment symlinks', () => {
+  assert.match(manifest, /symlink is only permitted inside the release virtual environment/);
+  assert.match(manifest, /symlink target must be contained and relative/);
+  assert.match(manifest, /release symlink target escapes the release/);
+  assert.match(manifest, /release symlink is broken or cyclic/);
+  assert.match(manifest, /entry\["target"\] = _safe_symlink_target/);
+  assert.match(installer, /python3 -m venv --copies/);
+  assert.match(smoke, /contained venv symlink validation/);
+});
+
+test('bootstrap is restricted to Debian 13 amd64 and installs only missing packages', () => {
+  assert.match(bootstrap, /Only Debian 13 \(Trixie\) is supported/);
+  assert.match(bootstrap, /Only Debian amd64 is supported/);
+  assert.match(bootstrap, /run_apt install --yes --no-install-recommends --no-remove --no-upgrade/);
+  assert.match(bootstrap, /env -i "\$\{installer_environment\[@\]\}"/);
+  assert.match(bootstrap, /node_version_satisfies/);
+  assert.match(bootstrap, /package\.json engines\.node/);
+  assert.match(bootstrap, /run_apt update/);
 });
 
 test('activation enters maintenance and restores both pointers after failure', () => {

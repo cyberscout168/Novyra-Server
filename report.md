@@ -408,3 +408,38 @@ Additional hardening:
   - 03.12 — `a8eb35624808fd803c9e834738b254eb4a811218`
 - Non-force push succeeded from the fetched `origin/main` baseline `997de53147ea3fff9b5197b63fc8542ece4856b8` through Task 03.12 (`997de53..a8eb356 main -> main`).
 - A subsequent `git fetch` and `git ls-remote origin refs/heads/main` both confirmed `a8eb35624808fd803c9e834738b254eb4a811218`, matching the Task 03.12 commit. The final report-only commit that records this delivery is pushed and verified separately; see the final delivery response for the resulting remote HEAD.
+
+---
+
+# Installer Reliability & Automated Preflight Engineering
+
+## Implementation plan and changes
+
+1. Reviewed installer directory metadata parsing, release staging/activation/rollback validation, Python environment creation, existing tests, and installation/security guidance.
+2. Added `bootstrap.sh`, restricted to Debian 13 (Trixie) amd64. It requires the original non-root build account, checks the project Node.js/Python requirements and APT candidates, installs only missing packages with removals and upgrades disabled, rechecks dependencies, and invokes the installer with a filtered environment. It does not modify APT source configuration.
+3. Replaced the release tree's blanket symlink rejection and `find -perm /022` false positive with `deploy/release-manifest.py`. New manifests cover files, directories, symlink targets, owner/group/mode metadata, and content hashes; validation rejects escaping/broken/cyclic or misplaced symlinks, hard links, special files, filesystem crossings, and unexpected content. Relative symlinks are accepted only when located under `.venv` and resolving within the release. Venv creation uses `--copies`.
+4. Preserved rollback support for existing unified releases with the previous SHA-256 text manifest under its previous no-symlink policy. Release activation now also checks the releases-directory owner/mode and uses `/run/lock` in production rather than an environment-overridden lock path.
+5. Added Python failure-path tests, updated the installer mock harness and static release-contract checks, and updated installation, update, security, changelog, TODO, and QA documentation.
+
+## Verification
+
+Environment: Windows DevPC, Node.js 26.12.1, npm 11.20.0, Git Bash 5.3.20. No OS packages or host settings were changed.
+
+| Check | Result |
+| --- | --- |
+| `npm.cmd test` | PASS — 21 tests |
+| Git Bash syntax checks for `install.sh`, `bootstrap.sh`, `tests/installer-smoke.sh`, and `deploy/release-activate.sh` | PASS — syntax only |
+| `git diff --check` | PASS |
+| Python manifest unit tests and backend checks | DEFERRED — only Windows Store launcher stubs are present; no usable Python or pytest |
+| `tests/installer-smoke.sh` | DEFERRED — not run because it executes the installer; full scenarios also need POSIX symlink support |
+| ShellCheck | DEFERRED — unavailable |
+| Bootstrap preflight/package installation/idempotence | DEFERRED — not run |
+| Real release validation, activation, update, and rollback | DEFERRED — not run |
+
+No installer or bootstrap command was executed. No isolated Debian 13 amd64 VM, separate filesystem/network, and recoverable snapshot is available. WSL2 could not start because virtualization support is unavailable (`HYPERV_NOT_INSTALLED`); the Docker Engine API is also unavailable. No integration test was run on the DevPC.
+
+## Remaining risks and release status
+
+- The new manifest implementation, Python failure-path tests, APT candidate handling, and actual Debian venv symlink layout have not been executed on Linux. All Debian bootstrap, install, update, service, and rollback gates remain **DEFERRED** pending an isolated Debian 13 amd64 snapshot.
+- Signed source provenance and hash-locked Python dependencies remain unresolved supply-chain risks from the prior release work.
+- `v1.0.0-rc.1` release gates remain **NOT PASSED**. No commit or push was created for this task; changes remain local on `main`.
