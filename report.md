@@ -181,7 +181,7 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 
 ## Validation actually performed
 
-- `git diff --check`: passed before the report append; rerun after all edits before commit.
+- `git diff --check`: passed after documentation edits and again after the delivery-status update.
 - Local Markdown link scan over changed documentation: no broken relative links found.
 - Manual contract review: endpoint names and shared envelopes are consistent; nested inventory schemas reuse endpoint resource data shapes; measurements state units; unknown values remain nullable; frontend mappings reflect existing TypeScript/demo types.
 - API implementation, Python checks, frontend checks, Debian validation, and integration tests were not run because this task changes documentation only and no backend exists. No implementation/test pass is claimed.
@@ -190,7 +190,8 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 ## Git delivery and remaining work
 
 - Starting commit: `9b251477f809a31b6137d121a9d7c37841d128ce`.
-- Final commit: pending.
-- Push status: pending remote-history safety check and commit.
+- Documentation integration commit: `2a8d7d9f387e389f53df18ce8d7b378a8a7773fb` (`docs(architecture): define NOVYRA backend and API contract`).
+- `git fetch origin` confirmed `origin/main` was still at the starting commit before delivery. The integration commit was a fast-forward and was pushed successfully to `origin/main`; GitHub reported `9b25147..2a8d7d9 main -> main`.
+- The final report update records the confirmed commit and push status; its report-only commit is tracked separately in the final response.
 - Remaining blocker: provide an isolated Debian VM with snapshot and network separation, then complete Task 03.5 installer baseline before implementation/deployment validation.
 - Recommended next task: complete the isolated Debian readiness and Task 03.5 baseline matrix; after it passes, implement the API contract in a separate Task 03.7 while retaining explicit Demo/Live UI states.
