@@ -13,6 +13,7 @@ readonly EXIT_BUILD=6
 readonly EXIT_DEPLOY=7
 readonly EXIT_PRIVILEGE=8
 
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 BASE_DIR=${NOVYRA_BASE_DIR:-/opt/novyra-server}
 REPOSITORY_DIR="$BASE_DIR/repository"
 RELEASES_DIR="$BASE_DIR/releases"
@@ -49,6 +50,8 @@ INSTALL_LOG=''
 CURRENT_PHASE='initialization'
 ORIGINAL_CURRENT_TARGET=''
 
+source "$SCRIPT_DIR/deploy/build-user.sh"
+
 timestamp() { date '+%Y-%m-%dT%H:%M:%S%z'; }
 log() { printf '[%s] [NOVYRA] [phase=%s] %s\n' "$(timestamp)" "$CURRENT_PHASE" "$*"; }
 info() { printf '[%s] [NOVYRA] INFO [phase=%s]: %s\n' "$(timestamp)" "$CURRENT_PHASE" "$*"; }
@@ -83,6 +86,9 @@ on_error() {
 
 cleanup() {
   CURRENT_PHASE='cleanup'
+  if ! cleanup_npm_config; then
+    warn "Could not safely remove temporary npm configuration ${NPM_CONFIG_TEMP_DIR:-unknown}; inspect it manually."
+  fi
   if [[ -n "$STAGING_DIR" && "$STAGING_DIR" == "$RELEASES_DIR"/.staging-* && -d "$STAGING_DIR" ]]; then
     rm -rf -- "$STAGING_DIR" || warn "Could not remove incomplete staging directory $STAGING_DIR."
   fi
@@ -372,28 +378,6 @@ determine_build_user() {
     BUILD_GROUP=$(id -gn)
     BUILD_HOME=${HOME:-/tmp}
     BUILD_UID=$(id -u)
-  fi
-}
-
-run_as_build_user() {
-  if [[ "$TEST_MODE" == 1 ]]; then
-    "$@"
-    return
-  fi
-  local -a clean_environment=(
-    "-i"
-    "HOME=$BUILD_HOME"
-    "PATH=$PATH"
-    "LANG=${LANG:-C.UTF-8}"
-    "GIT_TERMINAL_PROMPT=0"
-    "NPM_CONFIG_USERCONFIG=/dev/null"
-    "NPM_CONFIG_GLOBALCONFIG=/dev/null"
-    "PYTHONNOUSERSITE=1"
-  )
-  if [[ "$EUID" -eq 0 ]]; then
-    runuser -u "$BUILD_USER" -- /usr/bin/env "${clean_environment[@]}" "$@"
-  else
-    /usr/bin/env "${clean_environment[@]}" "$@"
   fi
 }
 
@@ -949,6 +933,7 @@ run_install_or_update() {
   determine_build_user
   detect_platform
   check_dependencies
+  prepare_npm_config || die "$EXIT_DEPENDENCY" 'Could not prepare isolated npm configuration files for the build account.'
 
   if [[ "$mode" == update && ! -d "$REPOSITORY_DIR/.git" ]]; then
     die "$EXIT_GIT" 'No recognized NOVYRA repository exists. Run ./install.sh install first.'

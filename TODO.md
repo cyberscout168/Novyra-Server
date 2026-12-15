@@ -73,3 +73,12 @@
 - [ ] Run Python backend/manifest tests and ShellCheck; no usable Python/pytest or ShellCheck is installed on this workstation.
 - [ ] Run Debian 13 install/update/recovery integration tests with an isolated filesystem/network and snapshot; WSL/Docker do not provide a usable Debian guest here.
 - [ ] Identify the exact failed command from the reported VM incident if its original installer log can be recovered; the log was not saved, so current state alone is inconclusive.
+
+## npm configuration collision follow-up
+
+- [x] Confirm the npm 9.2.0 failure cause: production build commands assigned `/dev/null` to both user and global npm configuration.
+- [x] Use distinct per-run empty config files with safe ownership/modes, preserve the build account's `.npmrc`, clean up exact paths on installer exit, and keep test-mode files under `NOVYRA_TEST_ROOT`.
+- [x] Add a Debian 13-only behavior test that checks config use, permissions, environment filtering, `.npmrc` preservation, concurrency, exit status, test-mode isolation, cleanup, and a real offline fixture `npm ci`.
+- [x] Run available Node tests, TypeScript typecheck, frontend production build, Bash syntax checks, and `git diff --check`; see the latest npm incident entry in `report.md`.
+- [ ] Run `tests/build-user-config.sh` with Debian 13/npm 9.2.0 in an isolated disposable environment; no such environment is available, and real `npm ci` was not run on the DevPC.
+- [ ] Re-run full installer activation/recovery and end-to-end tests only inside the isolated Debian environment; do not claim release readiness while these gates are deferred.

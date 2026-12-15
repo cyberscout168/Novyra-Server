@@ -446,6 +446,37 @@ At that checkpoint no actual install or bootstrap command was executed. No isola
 
 ---
 
+# Newly reported npm installation failure — root-cause report and fix
+
+The reported Debian 13 failure is traced to `run_as_build_user()` in `install.sh`: its clean environment assigns both `NPM_CONFIG_USERCONFIG` and `NPM_CONFIG_GLOBALCONFIG` to `/dev/null`. The supplied npm 9.2.0 error identifies these as the same config path being loaded twice; the supplied manual `npm ci` success outside this environment is consistent with that collision. This is a confirmed configuration defect, not evidence of a package-lock or dependency-resolution failure.
+
+The separate earlier activation incident still cannot be attributed to an exact failing command: its original log was not saved, and the reported absence of `current` and the backend unit is not sufficient to distinguish failure phases. This report does not claim that incident was reproduced or that activation recovery has been validated on Debian.
+
+## Fix
+
+- Moved the filtered build-user environment and npm configuration lifecycle into `deploy/build-user.sh`.
+- Install/update now creates unique, distinct empty user/global npm config files after dependency checks. In a root-run install, the parent directory stays root-owned and non-writable (`0711`), while only the two `0600` files are owned by the build account; non-root/test contexts use a private `0700` directory. This prevents a build-user symlink race during privileged permission changes.
+- The existing build-account `.npmrc` is not overwritten or used as the user config. Configuration is removed by the installer EXIT cleanup using exact paths only; test-mode files must remain under `NOVYRA_TEST_ROOT`.
+- Added `tests/build-user-config.sh`, a Debian 13-only behavior test for actual offline `npm ci` through the filtered build-user helper, npm's effective config paths, permissions, environment filtering, `.npmrc` preservation, concurrent config paths, exit status, test-mode isolation, and cleanup.
+
+## Validation status
+
+Environment: Windows DevPC, Node.js 26.12.1, npm 11.20.0, Git Bash 5.3.20. No installer, bootstrap, smoke/deployment harness, package installation, or host configuration change was performed.
+
+| Check | Result |
+| --- | --- |
+| `npm.cmd test` | PASS — 23 tests |
+| `npm.cmd run typecheck` | PASS |
+| `npm.cmd run build` | PASS — Vite production bundle |
+| Git Bash `bash -n install.sh deploy/build-user.sh tests/build-user-config.sh` | PASS |
+| `git diff --check` | PASS |
+| Debian npm regression (`tests/build-user-config.sh`), including real `npm ci` | DEFERRED — no isolated Debian 13 environment is available; deliberately not run on DevPC |
+| Installer activation/recovery, Python, Nginx/systemd integration, and Debian end-to-end gates | DEFERRED — no isolated Debian 13 VM with separate OS/filesystem/network and snapshot is available |
+
+No actual `npm ci` was run on the DevPC. An additional Git Bash helper probe could not validate POSIX permission modes on the Windows filesystem; it left no temporary files. The Debian-only behavior test is the required verification for npm 9.2.0 and root-to-build-user permissions.
+
+The npm root cause is fixed in source, but Debian verification remains mandatory before claiming the installation issue resolved in its target environment. `v1.0.0-rc.1` release gates remain **NOT PASSED**. The earlier activation incident's exact failing command remains unknown without its original log.
+
 # Release Activation & Recovery Engineering Fix
 
 ## Incident root cause and evidence

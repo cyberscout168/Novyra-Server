@@ -13,6 +13,8 @@ The Debian deployment and recovery paths have not passed isolated integration te
 - The repository origin is the official HTTPS NOVYRA repository, branch is `main`, and the checkout is clean.
 - The system has access to the configured HTTPS PyPI index.
 
+The installer supplies npm with distinct temporary user/global config paths to avoid npm's duplicate-config-path error. If an older installer reports that its user and global npm configuration are being loaded twice, use the updated source and rerun only in the supported isolated Debian environment; do not edit `package-lock.json` or overwrite the build account's `.npmrc` to work around it. The installer log is `/var/log/novyra/installer.log`.
+
 Python dependency versions are not hash-locked. Do not treat successful dependency resolution as proof of artifact provenance.
 
 ## Nginx or unavailable UI

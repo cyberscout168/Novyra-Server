@@ -10,6 +10,8 @@ Installer output is appended to `/var/log/novyra/installer.log` with mode `0600`
 
 The bootstrap targets Debian 13 (Trixie) amd64, Python 3.11+, and the Node.js ranges declared by `package.json` (`^18`, `^20`, or `>=22`). The helper and real service/recovery behavior have not yet passed isolated Debian validation.
 
+Installer Git, npm, and Python commands run with a filtered environment. For install/update builds, npm receives distinct empty user and global config files in a unique temporary directory. When the installer runs as root, the directory remains root-owned and non-writable (`0711`) while the config files are build-user-owned (`0600`); in non-root/test contexts the directory is private (`0700`). This avoids npm versions that reject the same config path being loaded as both user and global configuration. The build account's existing `.npmrc` is not overwritten; the temporary files are removed by installer cleanup on success or failure. Test-mode configuration is kept under `NOVYRA_TEST_ROOT`. `tests/build-user-config.sh` exercises the build-user environment and an offline empty-package `npm ci`; run it only in an isolated Debian 13 amd64 environment. When run as root, set `NOVYRA_TEST_BUILD_USER` to an unprivileged account to test the privilege-drop path.
+
 ## Foundation approach
 
 - Begin with documented installation on a supported Debian base and a reproducible development/lab environment.

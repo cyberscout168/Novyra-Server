@@ -8,7 +8,9 @@ const nginx = await readFile(new URL('../deploy/nginx/novyra-server.conf', impor
 const installer = await readFile(new URL('../install.sh', import.meta.url), 'utf8');
 const bootstrap = await readFile(new URL('../bootstrap.sh', import.meta.url), 'utf8');
 const manifest = await readFile(new URL('../deploy/release-manifest.py', import.meta.url), 'utf8');
+const buildUser = await readFile(new URL('../deploy/build-user.sh', import.meta.url), 'utf8');
 const smoke = await readFile(new URL('./installer-smoke.sh', import.meta.url), 'utf8');
+const buildUserTest = await readFile(new URL('./build-user-config.sh', import.meta.url), 'utf8');
 
 test('release helper validates complete manifest metadata before switching', () => {
   assert.match(activation, /python3 "\$MANIFEST_TOOL" verify/);
@@ -114,6 +116,21 @@ test('installer smoke harness exercises activation and recovery failure paths', 
   assert.match(smoke, /MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART/);
   assert.match(smoke, /MOCK_CURL_FAIL_HEALTH/);
   assert.match(smoke, /health-check failure restores the prior release/);
+});
+
+test('npm build commands use distinct private configs and have an isolated Debian regression test', () => {
+  assert.match(installer, /source "\$SCRIPT_DIR\/deploy\/build-user\.sh"/);
+  assert.match(installer, /prepare_npm_config \|\| die/);
+  assert.match(installer, /if ! cleanup_npm_config/);
+  assert.match(buildUser, /NPM_CONFIG_USERCONFIG=\$NPM_USER_CONFIG_FILE/);
+  assert.match(buildUser, /NPM_CONFIG_GLOBALCONFIG=\$NPM_GLOBAL_CONFIG_FILE/);
+  assert.doesNotMatch(buildUser, /NPM_CONFIG_(USER|GLOBAL)CONFIG=\/dev\/null/);
+  assert.match(buildUser, /mktemp -d "\$temp_template"/);
+  assert.match(buildUser, /cleanup_npm_config\(\)/);
+  assert.match(buildUserTest, /npm --prefix "\$FIXTURE" ci --ignore-scripts --no-audit --no-fund --offline/);
+  assert.ok(buildUserTest.includes('[[ "${ID:-}" == debian && "${VERSION_ID:-}" == 13 ]]'));
+  assert.match(buildUserTest, /existing build-account \.npmrc remains unchanged/);
+  assert.match(buildUserTest, /Concurrent build invocations receive distinct temporary config directories/);
 });
 
 test('release operations retain releases and use bounded temporary files', () => {

@@ -10,16 +10,19 @@ The current developer environment is Windows with Node.js 26.12.1, npm 11.20.0, 
 
 | Check | Result |
 | --- | --- |
-| `npm.cmd test` | PASS — 22 frontend and static release/security contract tests |
+| `npm.cmd test` | PASS — 23 frontend and static release/security contract tests |
 | `npm.cmd run typecheck` | PASS |
 | `npm.cmd run build` | PASS — Vite production bundle |
-| Git Bash `bash -n install.sh bootstrap.sh tests/installer-smoke.sh deploy/release-activate.sh` | PASS — syntax only |
+| Git Bash Bash syntax checks | PASS — installer, bootstrap, smoke/release helpers, and new npm helper regression script |
 | `git diff --check` | PASS |
 | `tests/installer-smoke.sh` | DEFERRED (exit 77) — basic help/status and a real test-lock-isolation probe passed; full activation cases stopped at the POSIX symlink capability check |
 | Python backend and new release-manifest unit tests | DEFERRED — only Windows Store Python launchers are available; no usable interpreter or pytest |
 | ShellCheck | DEFERRED — unavailable |
+| `tests/build-user-config.sh` with Debian npm 9.2.0 and real offline `npm ci` | DEFERRED — this workstation is Windows and has no isolated Debian 13 guest |
 | Bootstrap preflight/package tests | DEFERRED — bootstrap was not run; no isolated Debian 13 amd64 VM with a snapshot is available |
 | Nginx/systemd syntax and behavior | DEFERRED — Linux integration tools are not run on the DevPC |
+
+`tests/build-user-config.sh` is a behavior-based npm regression test, intentionally guarded to Debian 13. It checks separate private npm config files, preserved `.npmrc`, filtered environment, build-user identity, exit-status propagation, concurrent temporary paths, test-root isolation, cleanup, and a real offline `npm ci` against an empty fixture. Run it only in the isolated Debian environment; when run as root, set `NOVYRA_TEST_BUILD_USER` to an unprivileged account to exercise the root-to-build-user path. Its result for the reported Debian 13 npm 9.2.0 environment is currently **DEFERRED** because no isolated Debian guest is available.
 
 The release contract tests inspect source/configuration statically. The installer harness has behavior-based cases for first install, update, manifest/permission/symlink rejection, missing units, service and health failures, pointer-switch failure, recovery, signals, and rollback; those deployment cases did not execute on this Windows filesystem.
 
