@@ -1,0 +1,19 @@
+# TODO
+
+## Foundation in progress
+
+- [x] Audit the available workspace and remote repository baseline.
+- [x] Recover the remote `main` checkout and verify the original commit and README.
+- [x] Record historical requirements and proposed architecture boundaries.
+- [x] Review the documents for consistency; implementation choices remain provisional.
+- [ ] Review and approve architecture and technology decisions.
+- [ ] Define an initial development environment and CI checks.
+- [ ] Select a first narrow, testable vertical slice (recommendation: read-only system inventory API).
+
+## Later milestones
+
+- [ ] Prototype read-only inventory with an explicit privilege boundary.
+- [ ] Define configuration validation, audit events, and rollback contracts.
+- [ ] Prototype standalone-server installation and management access hardening.
+- [ ] Evaluate gateway setup in an isolated lab, including failure recovery.
+- [ ] Evaluate all-in-one ISO and Khmer/English localization workflow.

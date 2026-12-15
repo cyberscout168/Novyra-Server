@@ -1,0 +1,32 @@
+# Architecture decisions
+
+This index distinguishes proposals from approved choices. No stack decision has been approved by this initial audit.
+
+## ADR-0001: Keep the first milestone documentation and boundaries focused
+
+- **Status:** Proposed
+- **Context:** Project direction spans an OS, services, web control plane, and network gateway; immediate broad implementation would create unreviewed privilege and recovery risks.
+- **Decision:** Establish component boundaries, API/data direction, security posture, install/network strategies, and milestones before implementation. Select one narrow testable vertical slice next.
+- **Consequences:** No product modules are created as placeholders. Technical choices remain open until evaluated against requirements and operational costs.
+
+## ADR-0002: Treat standalone and gateway as explicit deployment profiles
+
+- **Status:** Proposed
+- **Context:** Gateway services can conflict with an existing router and cause connectivity loss.
+- **Decision:** Model the profiles explicitly; standalone does not enable DHCP/NAT/gateway behavior by default. Gateway changes require validation, timed rollback, reachability checks, and operator confirmation.
+- **Consequences:** Installer, API, data model, and tests must represent profile-specific service ownership and failure behavior.
+
+## ADR-0003: Use a narrow privileged operation boundary
+
+- **Status:** Proposed
+- **Context:** A web control plane needs host administration, but generic command execution would create a broad remote privilege interface.
+- **Decision:** Route typed, allowlisted operations through a small privileged component; reject arbitrary commands and paths; revalidate preconditions at the privileged boundary.
+- **Consequences:** Each new operation has explicit authorization, validation, audit, and failure semantics.
+
+## Decisions awaiting evidence
+
+- UI framework; API implementation language; privileged agent language and IPC.
+- State database and secret store.
+- Debian release and installer/image toolchain.
+- Network manager, DHCP/DNS services, firewall integration, and device-specific router scope.
+- Container runtime and supported application model.
