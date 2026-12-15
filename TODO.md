@@ -34,3 +34,14 @@
 - [ ] Prototype standalone-server installation and management access hardening.
 - [ ] Evaluate gateway setup in an isolated lab, including failure recovery.
 - [ ] Evaluate all-in-one ISO and Khmer/English localization workflow, including browser review on desktop and mobile.
+
+## Phase 7–9 release execution
+
+- [x] Task 03.10 source implementation: coordinated commit-addressed frontend/backend releases, staged manifest validation, shared activation pointer, maintenance guard, readiness checks, automatic recovery, and manual rollback.
+- [x] Task 03.10 mocked/static regression coverage and operator update/rollback guidance added; source-level checks passed on the DevPC.
+- [ ] Task 03.10 full mocked installer activation/rollback run: DEFERRED because Git Bash on this Windows filesystem cannot create/read POSIX symlinks (smoke suite exits 77 before deployment cases).
+- [ ] Task 03.10 real install, update, health-failure recovery, and manual rollback on isolated Debian with snapshot/network isolation: DEFERRED; no compliant Debian environment is available.
+- [ ] Task 03.11 security/reliability audit, fixes, regression tests, residual-risk documentation, and task commit.
+- [ ] Task 03.12 complete QA matrix, finalize README/CHANGELOG/release notes and documentation, capture test evidence, and task commit.
+- [ ] Push the authorized `main` branch after all task commits; verify GitHub remote HEAD and record the result.
+- [ ] `v1.0.0-rc.1` release gates: NOT PASSED while mandatory Debian integration and rollback validation remain deferred.

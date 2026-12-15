@@ -1,20 +1,24 @@
 # Release rollback
 
-The installer keeps all commit-named release directories and tracks the last active release in the `previous` symlink. After a successful update, restore that prior release with:
+The installer retains all release directories and switches the shared `current` symlink atomically. The `previous` pointer records the last active release. Restore it with:
 
 ```sh
 sudo ./install.sh rollback
 sudo ./install.sh status
 ```
 
-Rollback validates both release markers, checks the Nginx configuration with `nginx -t`, swaps `current` and `previous`, and reloads/starts Nginx. If the service action fails, it restores the original symlinks. Repeating rollback toggles between the two most recently active releases.
+Rollback validates the target release marker, SHA-256 manifest (for unified releases), ownership, and permissions. It enters the Nginx maintenance guard, switches the pointer, restarts or disables the backend according to release type, and checks Nginx/frontend/API health. If activation or health fails, it attempts to restore both pointers and the previous service state and reports whether recovery checks passed.
 
-The installer does not delete releases or application data. If `current` or `previous` is reported as invalid, stop and inspect links and markers before changing anything:
+The initial historical release is frontend-only and has no backend manifest. It may be restored as a legacy fallback; the backend unit is stopped and disabled, so Live API data is unavailable in that release. New unified releases can be rolled back to the retained legacy frontend until that release is no longer the previous pointer.
+
+If status reports an invalid link or integrity manifest, stop and preserve both release directories. Inspect before taking action:
 
 ```sh
 readlink /opt/novyra-server/current
 readlink /opt/novyra-server/previous
 sudo ./install.sh status
+sudo nginx -t
+sudo journalctl -u novyra-backend.service -n 100
 ```
 
-Do not replace a link with an unverified directory. Preserve the current and previous release directories while recovering. If Nginx configuration validation fails, fix the dedicated site configuration deliberately, validate with `sudo nginx -t`, then retry rollback.
+Do not delete release directories or replace links with unverified paths. There is no automatic release pruning or supported uninstall command. Real rollback and failure recovery have not been exercised on Debian; see the latest [report](../report.md).

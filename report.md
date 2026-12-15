@@ -281,3 +281,40 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 - Final report update commit: recorded after the feature commit; its SHA is reported in the delivery response.
 - Remaining blockers: complete Task 03.5 in an isolated Debian environment, configure and validate the same-origin `/api/` proxy in that authorized environment, and perform real frontend/backend and visual validation there. Backend mocked Python tests are also still pending a usable Python 3.11+ development environment.
 - Recommended next task: provision the isolated Debian VM and complete the Task 03.5 installer baseline, then validate the loopback proxy and Task 03.8 Live UI against the backend in that environment before starting Task 03.9.
+
+---
+
+# NOVYRA Server — Task 03.10 unified release implementation
+
+## Repository baseline and preserved work
+
+- The authorized branch is `main`; `origin/main` was fetched and verified at `997de53147ea3fff9b5197b63fc8542ece4856b8`. Local `HEAD` was `5c0c8bc8f7c1c89e03158ece17cc76870392dc9d`, two commits ahead of that remote, with release-related work already uncommitted. Those local commits and user changes were preserved.
+- No `AGENTS.md` was found in the repository or its parent tree.
+- Reviewed the latest project report and TODO, Git history and remote, installer, frontend API client, backend routes/configuration/logging, API contract, Nginx template, systemd unit, and operational/security documentation.
+
+## Implementation
+
+- Added the unified release activation helper and systemd backend unit. One full commit SHA names the staged release containing both built frontend assets and backend runtime/source; Nginx and systemd consume the same `current` pointer.
+- Installer builds before activation, validates a release marker and SHA-256 manifest, rejects release symlinks, enforces ownership/readability/traversal and non-writable permissions, and retains release directories. Persistent service configuration and state stay outside release directories.
+- Activation serializes operations, uses a maintenance guard while switching the single release pointer and restarting the service, and verifies release integrity/permissions, systemd/backend health, Nginx/frontend readiness, and the proxied API. Failures attempt to restore both release pointers and prior service state; the manual rollback command uses the same validated activation path.
+- Added the loopback-only `/api/` Nginx proxy and defensive response headers while retaining local-only listeners. Updated install, update, and rollback operator documentation, including the legacy frontend-only recovery case.
+- Hardened temporary maintenance-file creation and refused unsafe base/lock paths and release-tree symlinks.
+- Added mocked restart, API health, and Nginx reload failure scenarios plus static release contract checks. Real activation tests remain gated on a Linux filesystem.
+
+## Validation and limitations
+
+| Check | Result |
+| --- | --- |
+| `npm.cmd test` | PASS — 18 tests, including frontend mode behavior and static release-contract checks |
+| `npm.cmd run typecheck` | PASS |
+| `npm.cmd run build` | PASS — Vite production build |
+| Git Bash 5.3.20 `bash -n` on installer, smoke test, and release helper | PASS |
+| `git diff --check` | PASS |
+| `tests/installer-smoke.sh` | DEFERRED — initial help/invalid-command/uninstalled-status checks passed; script exited 77 before symlink-dependent deployment cases |
+| Full mocked install/update/activation/rollback suite | DEFERRED — Git Bash on the Windows filesystem could not create/read POSIX symlinks |
+| Python backend unit/syntax/static checks | DEFERRED — no usable Python interpreter/pytest/ShellCheck was available in this workspace |
+| Debian install, Nginx/systemd integration, health failure recovery, manual rollback | DEFERRED — no isolated Debian VM/disposable environment with a snapshot was available |
+
+- WSL lists only stopped Ubuntu and `docker-desktop` distributions; the Docker Engine API is unavailable. Neither is the required isolated Debian target. No installation, service configuration, or integration test was run on the DevPC.
+- Release checks are not equivalent to signed provenance: the local manifest detects content changes but does not authenticate the upstream commit or pin/hash-lock Python dependencies. These remain security/release risks for Task 03.11 review.
+- Task 03.10 implementation and static validation are recorded; Debian integration and release-gate approval are not claimed. The corresponding commit is identified in Git history after task commit creation.

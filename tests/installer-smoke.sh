@@ -44,8 +44,10 @@ export NOVYRA_TEST_ARCH=amd64
 export NOVYRA_BASE_DIR="$INSTALL_ROOT"
 export NOVYRA_NGINX_AVAILABLE_DIR="$TEST_ROOT/nginx/available"
 export NOVYRA_NGINX_ENABLED_DIR="$TEST_ROOT/nginx/enabled"
+export NOVYRA_SYSTEMD_UNIT_DIR="$TEST_ROOT/systemd"
 export MOCK_LOG="$TEST_ROOT/mock-commands.log"
 export MOCK_NGINX_ACTIVE_FILE="$TEST_ROOT/nginx-active"
+export MOCK_BACKEND_ACTIVE_FILE="$TEST_ROOT/backend-active"
 export PATH="$MOCK_BIN:$PATH"
 
 mkdir -p "$MOCK_BIN" "$SEED_DIR" "$TEST_ROOT/nginx"
@@ -87,16 +89,85 @@ cat > "$MOCK_BIN/systemctl" <<'MOCK_SYSTEMCTL'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'systemctl %s\n' "$*" >> "$MOCK_LOG"
-case "${1:-}" in
-  is-active) [[ -f "$MOCK_NGINX_ACTIVE_FILE" ]] ;;
-  start) touch "$MOCK_NGINX_ACTIVE_FILE" ;;
+action=${1:-}
+shift || true
+[[ "${1:-}" == --quiet ]] && shift
+unit=${1:-}
+case "$action" in
+  is-active)
+    case "$unit" in
+      nginx|nginx.service) [[ -f "$MOCK_NGINX_ACTIVE_FILE" ]] ;;
+      novyra-backend.service) [[ -f "$MOCK_BACKEND_ACTIVE_FILE" ]] ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  is-enabled) [[ -f "$MOCK_ROOT/systemd-enabled" ]] ;;
+  enable) touch "$MOCK_ROOT/systemd-enabled" ;;
+  disable) rm -f -- "$MOCK_ROOT/systemd-enabled" ;;
+  daemon-reload) ;;
+  start|restart)
+    case "$unit" in
+      novyra-backend.service)
+        if [[ "$action" == restart && "${MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART:-0}" == 1 && ! -e "$MOCK_ROOT/backend-restart-failed" ]]; then
+          touch "$MOCK_ROOT/backend-restart-failed"
+          exit 1
+        fi
+        touch "$MOCK_BACKEND_ACTIVE_FILE"
+        ;;
+      nginx|nginx.service) touch "$MOCK_NGINX_ACTIVE_FILE" ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  stop) rm -f -- "$MOCK_BACKEND_ACTIVE_FILE" ;;
   reload)
-    if [[ "${MOCK_SYSTEMCTL_FAIL_RELOAD:-0}" == 1 ]]; then exit 1; fi
+    if [[ "${MOCK_SYSTEMCTL_FAIL_RELOAD:-0}" == 1 && ! -e "$MOCK_ROOT/nginx-reload-failed" ]]; then
+      touch "$MOCK_ROOT/nginx-reload-failed"
+      exit 1
+    fi
+    [[ "$unit" == nginx || "$unit" == nginx.service ]] || exit 2
+    touch "$MOCK_NGINX_ACTIVE_FILE"
     ;;
   *) exit 2 ;;
 esac
 MOCK_SYSTEMCTL
-chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemctl"
+
+cat > "$MOCK_BIN/python3" <<'MOCK_PYTHON'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == -c ]]; then
+  case "${2:-}" in
+    *sys.version_info*) printf '3.11\n' ;;
+    *"import json"*) cat >/dev/null ;;
+    *"from backend.app.main"*) ;;
+    *) exit 0 ;;
+  esac
+elif [[ "${1:-}" == -m && "${2:-}" == venv ]]; then
+  mkdir -p "$3/bin"
+  cat > "$3/bin/python" <<'VENV_PYTHON'
+#!/usr/bin/env bash
+exit 0
+VENV_PYTHON
+  chmod +x "$3/bin/python"
+elif [[ "${1:-}" == - ]]; then
+  cat >/dev/null
+fi
+MOCK_PYTHON
+
+cat > "$MOCK_BIN/curl" <<'MOCK_CURL'
+#!/usr/bin/env bash
+set -euo pipefail
+for arg in "$@"; do url=$arg; done
+if [[ "$url" == */api/v1/health && "${MOCK_CURL_FAIL_HEALTH:-0}" == 1 && ! -e "$MOCK_ROOT/health-failed" ]]; then
+  touch "$MOCK_ROOT/health-failed"
+  exit 22
+fi
+case "$url" in
+  */api/v1/health) printf '{"data":{"status":"ok"},"meta":{"api_version":"v1"}}\n' ;;
+  *) printf '<html><body>NOVYRA fixture</body></html>\n' ;;
+esac
+MOCK_CURL
+chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemctl" "$MOCK_BIN/python3" "$MOCK_BIN/curl"
+export MOCK_ROOT="$TEST_ROOT"
 
 git init --bare --initial-branch=main "$REMOTE_DIR" >/dev/null
 git init --initial-branch=main "$SEED_DIR" >/dev/null
@@ -105,6 +176,11 @@ git -C "$SEED_DIR" config user.email 'installer-test@example.invalid'
 cp "$PROJECT_DIR/install.sh" "$SEED_DIR/install.sh"
 mkdir -p "$SEED_DIR/deploy/nginx"
 cp "$PROJECT_DIR/deploy/nginx/novyra-server.conf" "$SEED_DIR/deploy/nginx/novyra-server.conf"
+mkdir -p "$SEED_DIR/deploy/systemd" "$SEED_DIR/backend/app"
+cp "$PROJECT_DIR/deploy/systemd/novyra-backend.service.in" "$SEED_DIR/deploy/systemd/novyra-backend.service.in"
+cp "$PROJECT_DIR/deploy/release-activate.sh" "$SEED_DIR/deploy/release-activate.sh"
+printf 'from fastapi import FastAPI\napp = FastAPI()\n' > "$SEED_DIR/backend/app/main.py"
+printf '[project]\nname = "novyra-fixture"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n' > "$SEED_DIR/pyproject.toml"
 cat > "$SEED_DIR/package.json" <<'PACKAGE'
 {"name":"installer-fixture","private":true,"engines":{"node":"^18.0.0 || ^20.0.0 || >=22.0.0"},"scripts":{"typecheck":"true","build":"true"}}
 PACKAGE
@@ -167,6 +243,20 @@ expect_exit 7 'nginx validation failure' update >/dev/null
 unset MOCK_NGINX_FAIL_TEST
 pass 'Nginx validation failure preserves the active release'
 
+export MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART=1
+restart_failure=$(expect_exit 7 'backend restart failure' update)
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'backend restart failure did not restore the prior release'
+[[ "$restart_failure" == *'Previous release restored and health checks passed.'* ]] || fail 'backend restart failure recovery was not reported healthy'
+unset MOCK_SYSTEMCTL_FAIL_BACKEND_RESTART
+pass 'backend restart failure restores the prior release'
+
+export MOCK_CURL_FAIL_HEALTH=1
+health_failure=$(expect_exit 7 'backend health failure' update)
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'backend health failure did not restore the prior release'
+[[ "$health_failure" == *'Previous release restored and health checks passed.'* ]] || fail 'backend health failure recovery was not reported healthy'
+unset MOCK_CURL_FAIL_HEALTH
+pass 'health-check failure restores the prior release'
+
 expect_exit 0 'successful update' update >/dev/null
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$SECOND_SHA" ]] || fail 'successful update did not activate the remote commit'
 [[ -d "$INSTALL_ROOT/releases/release-$FIRST_SHA" ]] || fail 'previous release was not retained'
@@ -182,8 +272,9 @@ git -C "$SEED_DIR" commit -m 'fixture: third release' >/dev/null
 git -C "$SEED_DIR" push origin main >/dev/null
 THIRD_SHA=$(git -C "$SEED_DIR" rev-parse HEAD)
 export MOCK_SYSTEMCTL_FAIL_RELOAD=1
-expect_exit 7 'reload failure' update >/dev/null
+reload_failure=$(expect_exit 7 'reload failure' update)
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'reload failure did not restore the prior release'
+[[ "$reload_failure" == *'Previous release restored and health checks passed.'* ]] || fail 'reload failure recovery was not reported healthy'
 unset MOCK_SYSTEMCTL_FAIL_RELOAD
 pass 'Nginx reload failure restores the prior release'
 

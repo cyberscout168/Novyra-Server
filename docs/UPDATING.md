@@ -1,23 +1,30 @@
 # Updating NOVYRA Server
 
-Run `sudo ./install.sh update` from a normal account. Git and npm operate as that account; root is used only for managed directories, the dedicated Nginx configuration, symlink activation, and the Nginx service action.
+Run `sudo ./install.sh update` from a normal account. The installer serializes install/update/rollback operations with a lock and refuses dirty worktrees, a non-official origin, a branch other than `main`, and non-fast-forward history.
 
-The updater:
+## Update sequence
 
-1. Confirms Debian compatibility and required tools.
-2. Confirms the checkout is the official repository on `main` and has no modified, staged, or untracked files.
-3. Fetches `origin/main`, verifies the checked-out commit is an ancestor, then advances with `git merge --ff-only` only.
-4. Runs `npm ci`, `npm run typecheck`, and `npm run build` using the scripts in `package.json`.
-5. Prepares a new release directory from `dist` and records its commit SHA. The production releases directory is root-owned and rejects group/world-writable permissions; the unprivileged build account cannot remove retained releases.
-6. Renders the dedicated Nginx site, runs `nginx -t`, atomically switches `current`, and reloads Nginx (or starts it if inactive).
-7. Restores the old symlinks if the Nginx service action fails.
+1. Fetch `origin/main` and advance only when the current commit is its ancestor.
+2. Install locked npm dependencies and run frontend TypeScript validation and production build as the invoking account.
+3. Validate Python 3.11+ and parse backend source without importing it on the host.
+4. Copy the frontend build, backend source, and project metadata into a unique staging directory. Build a release-local Python virtual environment and install the backend package there as the unprivileged build account.
+5. Import the backend app, verify the health route exists, generate a SHA-256 manifest, set read-only root-owned release permissions, and reject release symlinks, unexpected owners, inaccessible files/directories, or writable group/world permissions before activation.
+6. Validate the generated systemd unit and Nginx configuration. Existing customized configs or units are left untouched and cause a refusal.
+7. Enter maintenance mode, reload the guarded Nginx config, atomically switch the single `current` pointer, restart `novyra-backend.service`, verify direct backend health, then remove maintenance mode and verify frontend plus proxied API readiness.
+8. If activation or health checks fail, restore `current` and `previous`, recover the prior service state, and verify the recovered release. The activation helper reports whether recovery checks passed. All release directories are retained.
 
-An update refuses dirty worktrees, a non-official origin, a branch other than `main`, and histories that are ahead of or diverged from the remote. It never resets, cleans, force-pushes, merges local work, or overwrites existing Nginx configuration. Build and Nginx validation failures do not activate the new release. Releases are retained; the updater does not delete user data or old release directories.
+The unified release pointer is shared by Nginx and systemd so the persistent state/configuration directories remain outside release content. The brief activation window returns HTTP 503 through the maintenance guard to prevent clients from seeing a mixed frontend/backend pair.
 
-Check the deployed version with:
+The managed base and release directories must not be symlinks; production managed directories and all release contents must be root-owned and not group/world-writable. The release manifest is an integrity check for local content, not a signed release provenance mechanism.
+
+## Check status
 
 ```sh
 sudo ./install.sh status
+sudo systemctl status novyra-backend.service nginx.service
+sudo journalctl -u novyra-backend.service --since today
 ```
 
-If a dirty-tree check fails, inspect the checkout as its owner (`git status --short`), then deliberately commit or back up the changes and restore a clean `main` working tree. If history has diverged, inspect `git log --oneline --graph --decorate --all` and recover the repository manually. Do not use `reset --hard` or `git clean` as an automatic repair.
+`status` reports active and previous release IDs, content integrity/permissions, systemd activity, backend health, and frontend/proxy response. The installer never uses reset, clean, force-push, or destructive release pruning. It does not delete user data or prior releases.
+
+Python dependency constraints are currently ranges rather than a hash-locked artifact set. This and lack of Debian install validation are unresolved release blockers; see [security](SECURITY_MODEL.md) and the latest [report](../report.md).

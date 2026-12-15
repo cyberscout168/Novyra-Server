@@ -1,0 +1,40 @@
+[Unit]
+Description=NOVYRA Server read-only inventory API
+After=network.target
+Before=nginx.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=novyra-server
+ConfigurationDirectory=novyra-server
+WorkingDirectory=@NOVYRA_CURRENT@
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@NOVYRA_CURRENT@/.venv/bin/python -m backend.app
+Restart=on-failure
+RestartSec=2s
+TimeoutStartSec=10s
+TimeoutStopSec=10s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=64
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadWritePaths=/var/lib/novyra-server
+
+[Install]
+WantedBy=multi-user.target

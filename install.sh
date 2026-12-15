@@ -20,7 +20,9 @@ CURRENT_LINK="$BASE_DIR/current"
 PREVIOUS_LINK="$BASE_DIR/previous"
 NGINX_AVAILABLE_DIR=${NOVYRA_NGINX_AVAILABLE_DIR:-/etc/nginx/sites-available}
 NGINX_ENABLED_DIR=${NOVYRA_NGINX_ENABLED_DIR:-/etc/nginx/sites-enabled}
+SYSTEMD_UNIT_DIR=${NOVYRA_SYSTEMD_UNIT_DIR:-/etc/systemd/system}
 NGINX_SITE='novyra-server.conf'
+BACKEND_SERVICE='novyra-backend.service'
 TEST_MODE=${NOVYRA_TEST_MODE:-0}
 TEST_ROOT=${NOVYRA_TEST_ROOT:-}
 
@@ -30,9 +32,16 @@ BUILD_HOME=''
 BUILD_UID=''
 STAGING_DIR=''
 NGINX_TEMP=''
+NGINX_LEGACY_TEMP=''
+NGINX_BACKUP_PATH=''
+SYSTEMD_UNIT_TEMP=''
 NGINX_CONFIG_CREATED=0
 NGINX_LINK_CREATED=0
+NGINX_CONFIG_UPDATED=0
 KEEP_NGINX_CONFIG=0
+SYSTEMD_UNIT_CREATED=0
+SYSTEMD_ENABLED_CREATED=0
+KEEP_SYSTEMD_UNIT=0
 PREPARED_RELEASE_DIR=''
 
 log() { printf '[NOVYRA] %s\n' "$*"; }
@@ -62,12 +71,21 @@ cleanup() {
   if [[ -n "$NGINX_TEMP" && -f "$NGINX_TEMP" ]]; then
     rm -f -- "$NGINX_TEMP"
   fi
+  if [[ -n "$NGINX_LEGACY_TEMP" && -f "$NGINX_LEGACY_TEMP" ]]; then rm -f -- "$NGINX_LEGACY_TEMP"; fi
+  if [[ -n "$SYSTEMD_UNIT_TEMP" && -f "$SYSTEMD_UNIT_TEMP" ]]; then rm -f -- "$SYSTEMD_UNIT_TEMP"; fi
   if [[ "$KEEP_NGINX_CONFIG" -ne 1 ]]; then
     if [[ "$NGINX_LINK_CREATED" -eq 1 && -L "$NGINX_ENABLED_DIR/$NGINX_SITE" ]]; then
       rm -f -- "$NGINX_ENABLED_DIR/$NGINX_SITE"
     fi
     if [[ "$NGINX_CONFIG_CREATED" -eq 1 && -f "$NGINX_AVAILABLE_DIR/$NGINX_SITE" ]]; then
       rm -f -- "$NGINX_AVAILABLE_DIR/$NGINX_SITE"
+    fi
+  fi
+  if [[ "$KEEP_SYSTEMD_UNIT" -ne 1 ]]; then
+    if [[ "$SYSTEMD_ENABLED_CREATED" -eq 1 ]]; then systemctl disable "$BACKEND_SERVICE" >/dev/null 2>&1 || true; fi
+    if [[ "$SYSTEMD_UNIT_CREATED" -eq 1 && -f "$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE" ]]; then
+      rm -f -- "$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE"
+      systemctl daemon-reload >/dev/null 2>&1 || true
     fi
   fi
 }
@@ -77,14 +95,14 @@ trap cleanup EXIT
 
 show_help() {
   cat <<'HELP'
-NOVYRA Server frontend installer
+NOVYRA Server installer
 
 Usage:
   ./install.sh [install|update|rollback|status|help]
 
 Commands:
-  install   Clone/validate main, build the frontend, and deploy a release.
-  update    Refuse local changes, fetch main, require fast-forward, build, deploy.
+  install   Clone/validate main, build frontend and backend, deploy one release.
+  update    Refuse local changes, fast-forward main, stage and activate one release.
   rollback  Switch to the previous known-good release.
   status    Report repository and active-release status without changing anything.
   help      Show this help.
@@ -117,7 +135,7 @@ valid_absolute_path() {
 
 validate_paths() {
   local path
-  for path in "$BASE_DIR" "$NGINX_AVAILABLE_DIR" "$NGINX_ENABLED_DIR"; do
+  for path in "$BASE_DIR" "$NGINX_AVAILABLE_DIR" "$NGINX_ENABLED_DIR" "$SYSTEMD_UNIT_DIR"; do
     valid_absolute_path "$path" || die "$EXIT_INVALID" "Unsafe or unsupported path: $path"
   done
 
@@ -125,7 +143,7 @@ validate_paths() {
     [[ "$EUID" -ne 0 ]] || die "$EXIT_PRIVILEGE" 'Test mode refuses to run as root.'
     [[ -n "$TEST_ROOT" && -d "$TEST_ROOT" ]] || die "$EXIT_INVALID" 'NOVYRA_TEST_ROOT must name an existing temporary directory in test mode.'
     TEST_ROOT=$(cd -- "$TEST_ROOT" && pwd -P)
-    for path in "$BASE_DIR" "$NGINX_AVAILABLE_DIR" "$NGINX_ENABLED_DIR"; do
+    for path in "$BASE_DIR" "$NGINX_AVAILABLE_DIR" "$NGINX_ENABLED_DIR" "$SYSTEMD_UNIT_DIR"; do
       [[ "$path" == "$TEST_ROOT" || "$path" == "$TEST_ROOT"/* ]] || die "$EXIT_INVALID" "Test-mode path is outside NOVYRA_TEST_ROOT: $path"
     done
   elif [[ "$TEST_MODE" != 0 ]]; then
@@ -218,7 +236,7 @@ detect_platform() {
 
 check_dependencies() {
   local missing=() command_name
-  for command_name in git node npm nginx systemctl install mktemp readlink stat; do
+  for command_name in git node npm python3 curl flock nginx systemctl install mktemp readlink stat sha256sum; do
     command -v "$command_name" >/dev/null 2>&1 || missing+=("$command_name")
   done
   if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then
@@ -228,7 +246,7 @@ check_dependencies() {
   if ((${#missing[@]} > 0)); then
     die "$EXIT_DEPENDENCY" "Missing required commands: ${missing[*]}. Install Git, a supported Node.js/npm version, and Nginx, then retry. No packages were installed by this script."
   fi
-  info 'Git, Node.js, npm, Nginx, and systemd command checks passed.'
+  info 'Git, Node.js, npm, Python, curl, Nginx, and systemd command checks passed.'
 }
 
 ensure_directories() {
@@ -244,13 +262,25 @@ ensure_directories() {
     mkdir -p -- "$BASE_DIR" "$REPOSITORY_DIR" "$RELEASES_DIR"
   fi
   if [[ "$TEST_MODE" != 1 ]]; then
-    local releases_metadata releases_owner releases_mode
+    local base_metadata base_owner base_mode releases_metadata releases_owner releases_mode
+    base_metadata=$(stat -c '%u %a' "$BASE_DIR") || die "$EXIT_DEPLOY" "Cannot inspect application-directory ownership: $BASE_DIR"
+    read -r base_owner base_mode <<< "$base_metadata"
+    [[ "$base_owner" == 0 ]] || die "$EXIT_DEPLOY" "$BASE_DIR must be owned by root. No ownership changes were made."
+    (( (8#$base_mode & 0022) == 0 )) || die "$EXIT_DEPLOY" "$BASE_DIR must not be group- or world-writable. No permission changes were made."
     releases_metadata=$(stat -c '%u %a' "$RELEASES_DIR") || die "$EXIT_DEPLOY" "Cannot inspect release-directory ownership: $RELEASES_DIR"
     read -r releases_owner releases_mode <<< "$releases_metadata"
     [[ "$releases_owner" == 0 ]] || die "$EXIT_DEPLOY" "$RELEASES_DIR must be owned by root. Inspect and repair ownership deliberately; no ownership changes were made."
     (( (8#$releases_mode & 0022) == 0 )) || die "$EXIT_DEPLOY" "$RELEASES_DIR must not be group- or world-writable. Repair its permissions deliberately; no mode changes were made."
   fi
   run_as_build_user test -w "$REPOSITORY_DIR" || die "$EXIT_PRIVILEGE" "Build account '$BUILD_USER' cannot write $REPOSITORY_DIR. No recursive ownership changes were made; repair that directory deliberately and retry."
+}
+
+acquire_operation_lock() {
+  local lock_file="$BASE_DIR/.installer.lock"
+  [[ ! -L "$lock_file" && ( ! -e "$lock_file" || -f "$lock_file" ) ]] || die "$EXIT_DEPLOY" 'The installer lock path is not a regular file; inspect it manually.'
+  (umask 077; : >> "$lock_file") || die "$EXIT_DEPLOY" 'Could not create the NOVYRA installer lock file.'
+  exec 8>"$lock_file"
+  flock -n 8 || die "$EXIT_DEPLOY" 'Another NOVYRA install, update, or rollback is already running.'
 }
 
 validate_remote_url() {
@@ -355,10 +385,29 @@ NODE
     die "$EXIT_DEPENDENCY" "Node.js $node_version is incompatible with package.json or the required typecheck/build scripts are missing. Install a supported Node.js version (Vite 6: ^18, ^20, or >=22)."
   fi
   info "Node.js $node_version satisfies package.json; typecheck and build scripts are present."
+
+  [[ -f "$REPOSITORY_DIR/pyproject.toml" && -f "$REPOSITORY_DIR/backend/app/main.py" ]] || die "$EXIT_BUILD" 'Backend package metadata or API entry point is missing.'
+  local python_version
+  python_version=$(run_as_build_user python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")') || die "$EXIT_DEPENDENCY" 'Cannot determine the build account Python version.'
+  if ! run_as_build_user python3 - "$python_version" "$REPOSITORY_DIR/backend" <<'PY'
+import ast
+import pathlib
+import sys
+
+major, minor = map(int, sys.argv[1].split("."))
+if (major, minor) < (3, 11):
+    raise SystemExit(f"Python {major}.{minor} is below the required Python 3.11.")
+for source in pathlib.Path(sys.argv[2]).rglob("*.py"):
+    ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+PY
+  then
+    die "$EXIT_DEPENDENCY" "Python $python_version is unsupported or backend Python syntax validation failed; Python 3.11+ is required."
+  fi
+  info "Python $python_version satisfies the backend runtime requirement and backend syntax validation passed."
 }
 
 build_application() {
-  info 'Installing locked npm dependencies as an unprivileged account.'
+  info 'Installing locked frontend dependencies as an unprivileged account.'
   run_as_build_user npm --prefix "$REPOSITORY_DIR" ci || die "$EXIT_BUILD" 'npm ci failed. The active release remains unchanged.'
   info 'Running the project TypeScript check.'
   run_as_build_user npm --prefix "$REPOSITORY_DIR" run typecheck || die "$EXIT_BUILD" 'TypeScript validation failed. The active release remains unchanged.'
@@ -372,10 +421,49 @@ build_application() {
 }
 
 validate_release_dir() {
-  local directory=$1 expected_sha=$2 marker
-  [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/.novyra-release" ]] || return 1
+  local directory=$1 expected_sha=$2 marker owner mode writable symlink unexpected_owner unreadable
+  [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/backend/app/main.py" && -x "$directory/.venv/bin/python" && -f "$directory/.release-manifest.sha256" && -f "$directory/.novyra-release" ]] || return 1
   IFS= read -r marker < "$directory/.novyra-release" || return 1
-  [[ "$marker" == "$expected_sha" ]]
+  [[ "$marker" == "$expected_sha" ]] || return 1
+  symlink=$(find "$directory" -xdev -type l -print -quit) || return 1
+  [[ -z "$symlink" ]] || return 1
+  if [[ "$TEST_MODE" != 1 ]]; then
+    read -r owner mode < <(stat -c '%u %a' "$directory") || return 1
+    [[ "$owner" == 0 ]] || return 1
+    (( (8#$mode & 0022) == 0 )) || return 1
+    unexpected_owner=$(find "$directory" -xdev ! -uid 0 -print -quit) || return 1
+    [[ -z "$unexpected_owner" ]] || return 1
+  fi
+  writable=$(find "$directory" -xdev -perm /022 -print -quit) || return 1
+  [[ -z "$writable" ]] || return 1
+  unreadable=$(find "$directory" -xdev -type f ! -perm -004 -print -quit) || return 1
+  [[ -z "$unreadable" ]] || return 1
+  unreadable=$(find "$directory" -xdev -type d ! -perm -001 -print -quit) || return 1
+  [[ -z "$unreadable" ]] || return 1
+  (cd -- "$directory" && sha256sum --check --status .release-manifest.sha256)
+}
+
+validate_legacy_release_dir() {
+  local directory=$1 expected_sha=$2 marker owner mode writable symlink unexpected_owner unreadable
+  [[ ! -L "$directory" && -d "$directory" && -f "$directory/index.html" && -f "$directory/.novyra-release" ]] || return 1
+  [[ ! -e "$directory/backend" && ! -e "$directory/.venv" ]] || return 1
+  IFS= read -r marker < "$directory/.novyra-release" || return 1
+  [[ "$marker" == "$expected_sha" ]] || return 1
+  symlink=$(find "$directory" -xdev -type l -print -quit) || return 1
+  [[ -z "$symlink" ]] || return 1
+  if [[ "$TEST_MODE" != 1 ]]; then
+    read -r owner mode < <(stat -c '%u %a' "$directory") || return 1
+    [[ "$owner" == 0 ]] || return 1
+    (( (8#$mode & 0022) == 0 )) || return 1
+    unexpected_owner=$(find "$directory" -xdev ! -uid 0 -print -quit) || return 1
+    [[ -z "$unexpected_owner" ]] || return 1
+  fi
+  writable=$(find "$directory" -xdev -perm /022 -print -quit) || return 1
+  [[ -z "$writable" ]] || return 1
+  unreadable=$(find "$directory" -xdev -type f ! -perm -004 -print -quit) || return 1
+  [[ -z "$unreadable" ]] || return 1
+  unreadable=$(find "$directory" -xdev -type d ! -perm -001 -print -quit) || return 1
+  [[ -z "$unreadable" ]]
 }
 
 prepare_release() {
@@ -390,29 +478,52 @@ prepare_release() {
   fi
 
   STAGING_DIR=$(mktemp -d "$RELEASES_DIR/.staging-$sha.XXXXXX") || die "$EXIT_DEPLOY" 'Could not create a staging release directory.'
-  cp -R --preserve=mode,timestamps -- "$REPOSITORY_DIR/dist/." "$STAGING_DIR/" || die "$EXIT_DEPLOY" 'Could not copy build output into the staging release.'
-  chmod 0755 "$STAGING_DIR" || die "$EXIT_DEPLOY" 'Could not prepare release directory permissions.'
-  printf '%s\n' "$sha" > "$STAGING_DIR/.novyra-release" || die "$EXIT_DEPLOY" 'Could not write release metadata.'
-  chmod 0644 "$STAGING_DIR/.novyra-release" || die "$EXIT_DEPLOY" 'Could not set release metadata permissions.'
+  cp -R --preserve=mode,timestamps -- "$REPOSITORY_DIR/dist/." "$STAGING_DIR/" || die "$EXIT_DEPLOY" 'Could not copy frontend output into the staging release.'
+  cp -R --preserve=mode,timestamps -- "$REPOSITORY_DIR/backend" "$STAGING_DIR/backend" || die "$EXIT_DEPLOY" 'Could not copy backend source into the staging release.'
+  cp --preserve=mode,timestamps -- "$REPOSITORY_DIR/pyproject.toml" "$STAGING_DIR/pyproject.toml" || die "$EXIT_DEPLOY" 'Could not copy backend package metadata into the staging release.'
+  chmod 0755 "$STAGING_DIR"
+  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then chown -R "$BUILD_USER:$BUILD_GROUP" "$STAGING_DIR"; fi
 
-  local unreadable
+  info "Building the backend runtime inside staged release $sha."
+  run_as_build_user python3 -m venv "$STAGING_DIR/.venv" || die "$EXIT_BUILD" 'Could not create the release-local Python environment.'
+  run_as_build_user env PIP_CONFIG_FILE=/dev/null PIP_NO_INPUT=1 PYTHONNOUSERSITE=1 "$STAGING_DIR/.venv/bin/python" -m pip install --disable-pip-version-check --no-input "$STAGING_DIR" || die "$EXIT_BUILD" 'Backend dependency/package installation failed; the active release was not changed.'
+  run_as_build_user "$STAGING_DIR/.venv/bin/python" -c 'from backend.app.main import app; assert any(route.path == "/api/v1/health" for route in app.routes)' || die "$EXIT_BUILD" 'Backend import or health-route validation failed; the active release was not changed.'
+
+  printf '%s\n' "$sha" > "$STAGING_DIR/.novyra-release" || die "$EXIT_DEPLOY" 'Could not write release integrity metadata.'
+  (cd -- "$STAGING_DIR" && find . -type f ! -name .novyra-release ! -name .release-manifest.sha256 -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$STAGING_DIR/.release-manifest.sha256" || die "$EXIT_DEPLOY" 'Could not create the release integrity manifest.'
+  chmod -R a-w,go+rX "$STAGING_DIR" || die "$EXIT_DEPLOY" 'Could not make the validated release read-only.'
+  chmod 0644 "$STAGING_DIR/.novyra-release"
+  chmod 0644 "$STAGING_DIR/.release-manifest.sha256"
+  if [[ "$EUID" -eq 0 && "$TEST_MODE" != 1 ]]; then chown -R root:root "$STAGING_DIR"; fi
+
+  local unreadable writable
   unreadable=$(find "$STAGING_DIR" -type f ! -perm -004 -print -quit)
-  [[ -z "$unreadable" ]] || die "$EXIT_DEPLOY" "Release file is not readable by the Nginx worker: $unreadable"
+  [[ -z "$unreadable" ]] || die "$EXIT_DEPLOY" "Release file is not readable by Nginx/backend: $unreadable"
   unreadable=$(find "$STAGING_DIR" -type d ! -perm -001 -print -quit)
-  [[ -z "$unreadable" ]] || die "$EXIT_DEPLOY" "Release directory is not traversable by the Nginx worker: $unreadable"
-
-  mv -- "$STAGING_DIR" "$release_dir" || die "$EXIT_DEPLOY" 'Could not atomically finalize the new release.'
+  [[ -z "$unreadable" ]] || die "$EXIT_DEPLOY" "Release directory is not traversable by Nginx/backend: $unreadable"
+  writable=$(find "$STAGING_DIR" -xdev -perm /022 -print -quit)
+  [[ -z "$writable" ]] || die "$EXIT_DEPLOY" "Release path is group/world-writable: $writable"
+  validate_release_dir "$STAGING_DIR" "$sha" || die "$EXIT_DEPLOY" 'The staged frontend/backend release failed integrity validation.'
+  mv -- "$STAGING_DIR" "$release_dir" || die "$EXIT_DEPLOY" 'Could not atomically finalize the validated release.'
   STAGING_DIR=''
-  info "Prepared release $sha."
+  info "Validated unified frontend/backend release $sha."
   PREPARED_RELEASE_DIR=$release_dir
 }
 
 render_nginx_site() {
   local template="$REPOSITORY_DIR/deploy/nginx/novyra-server.conf"
   local root_value=$CURRENT_LINK
+  local maintenance_value="$BASE_DIR/.maintenance"
   [[ -f "$template" ]] || die "$EXIT_DEPLOY" "Nginx template is missing: $template"
   NGINX_TEMP=$(mktemp "$NGINX_AVAILABLE_DIR/.novyra-server.conf.XXXXXX") || die "$EXIT_DEPLOY" 'Could not create a temporary Nginx configuration.'
-  sed "s|@NOVYRA_ROOT@|$root_value|g" "$template" > "$NGINX_TEMP" || die "$EXIT_DEPLOY" 'Could not render Nginx configuration.'
+  sed -e "s|@NOVYRA_ROOT@|$root_value|g" -e "s|@NOVYRA_MAINTENANCE_FILE@|$maintenance_value|g" "$template" > "$NGINX_TEMP" || die "$EXIT_DEPLOY" 'Could not render Nginx configuration.'
+}
+
+render_legacy_nginx_site() {
+  local template="$REPOSITORY_DIR/deploy/nginx/novyra-server-legacy.conf"
+  [[ -f "$template" ]] || die "$EXIT_DEPLOY" 'The known legacy Nginx template is missing; existing configuration will not be replaced.'
+  NGINX_LEGACY_TEMP=$(mktemp "$NGINX_AVAILABLE_DIR/.novyra-legacy.conf.XXXXXX") || die "$EXIT_DEPLOY" 'Could not create a temporary legacy Nginx comparison file.'
+  sed "s|@NOVYRA_ROOT@|$CURRENT_LINK|g" "$template" > "$NGINX_LEGACY_TEMP" || die "$EXIT_DEPLOY" 'Could not render the legacy Nginx comparison file.'
 }
 
 install_nginx_site() {
@@ -424,7 +535,19 @@ install_nginx_site() {
 
   if [[ -e "$available" || -L "$available" ]]; then
     [[ -f "$available" && ! -L "$available" ]] || die "$EXIT_DEPLOY" "Refusing to replace a non-regular Nginx site path: $available"
-    cmp -s -- "$NGINX_TEMP" "$available" || die "$EXIT_DEPLOY" "A different Nginx configuration already exists at $available. It was not modified."
+    if ! cmp -s -- "$NGINX_TEMP" "$available"; then
+      render_legacy_nginx_site
+      cmp -s -- "$NGINX_LEGACY_TEMP" "$available" || die "$EXIT_DEPLOY" "A customized or unrecognized Nginx configuration already exists at $available. It was not modified."
+      NGINX_BACKUP_PATH="$available.legacy-backup"
+      if [[ -e "$NGINX_BACKUP_PATH" || -L "$NGINX_BACKUP_PATH" ]]; then
+        [[ -f "$NGINX_BACKUP_PATH" && ! -L "$NGINX_BACKUP_PATH" ]] || die "$EXIT_DEPLOY" 'The legacy configuration backup path is not a regular file.'
+        cmp -s -- "$NGINX_BACKUP_PATH" "$available" || die "$EXIT_DEPLOY" 'A different legacy backup already exists; it was preserved.'
+      else
+        cp -p -- "$available" "$NGINX_BACKUP_PATH" || die "$EXIT_DEPLOY" 'Could not preserve the existing managed Nginx configuration.'
+      fi
+      install -m 0644 -- "$NGINX_TEMP" "$available" || die "$EXIT_DEPLOY" 'Could not atomically install the unified frontend/backend Nginx configuration.'
+      NGINX_CONFIG_UPDATED=1
+    fi
   else
     install -m 0644 -- "$NGINX_TEMP" "$available" || die "$EXIT_DEPLOY" 'Could not install the dedicated Nginx site file.'
     NGINX_CONFIG_CREATED=1
@@ -440,7 +563,35 @@ install_nginx_site() {
   fi
 
   info 'Validating Nginx configuration before changing the active release.'
-  nginx -t || die "$EXIT_DEPLOY" 'nginx -t failed. The active release is unchanged; newly created NOVYRA Nginx entries will be removed.'
+  if ! nginx -t; then
+    if [[ "$NGINX_CONFIG_UPDATED" -eq 1 && -n "$NGINX_BACKUP_PATH" && -f "$NGINX_BACKUP_PATH" ]]; then install -m 0644 -- "$NGINX_BACKUP_PATH" "$available"; fi
+    die "$EXIT_DEPLOY" 'nginx -t failed. The active release is unchanged; legacy configuration was restored when migrated.'
+  fi
+}
+
+install_backend_unit() {
+  local template="$REPOSITORY_DIR/deploy/systemd/novyra-backend.service.in"
+  local destination="$SYSTEMD_UNIT_DIR/$BACKEND_SERVICE"
+  mkdir -p -- "$SYSTEMD_UNIT_DIR" || die "$EXIT_DEPLOY" 'Could not access the systemd unit directory.'
+  [[ -f "$template" ]] || die "$EXIT_DEPLOY" 'The backend systemd unit template is missing.'
+  SYSTEMD_UNIT_TEMP=$(mktemp "$SYSTEMD_UNIT_DIR/.novyra-backend.service.XXXXXX") || die "$EXIT_DEPLOY" 'Could not create a temporary systemd unit.'
+  sed "s|@NOVYRA_CURRENT@|$CURRENT_LINK|g" "$template" > "$SYSTEMD_UNIT_TEMP" || die "$EXIT_DEPLOY" 'Could not render the backend systemd unit.'
+  chmod 0644 "$SYSTEMD_UNIT_TEMP"
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    [[ -f "$destination" && ! -L "$destination" ]] || die "$EXIT_DEPLOY" 'Refusing to replace a non-regular backend systemd unit path.'
+    cmp -s -- "$SYSTEMD_UNIT_TEMP" "$destination" || die "$EXIT_DEPLOY" 'A different unit already exists at novyra-backend.service. It was not overwritten.'
+  else
+    install -m 0644 -- "$SYSTEMD_UNIT_TEMP" "$destination" || die "$EXIT_DEPLOY" 'Could not install the NOVYRA backend service unit.'
+    SYSTEMD_UNIT_CREATED=1
+  fi
+  rm -f -- "$SYSTEMD_UNIT_TEMP"
+  SYSTEMD_UNIT_TEMP=''
+  if ! systemctl is-enabled --quiet "$BACKEND_SERVICE"; then
+    systemctl enable "$BACKEND_SERVICE" || die "$EXIT_DEPLOY" 'Could not enable the NOVYRA backend service for startup.'
+    SYSTEMD_ENABLED_CREATED=1
+  fi
+  systemctl daemon-reload || die "$EXIT_DEPLOY" 'systemd could not load the NOVYRA backend service unit.'
+  info 'Backend service unit validated and enabled.'
 }
 
 validate_release_link() {
@@ -449,7 +600,7 @@ validate_release_link() {
   target=$(readlink -- "$link") || return 1
   [[ "$target" =~ ^releases/release-([0-9a-fA-F]{40,64})$ ]] || return 1
   sha=${BASH_REMATCH[1]}
-  validate_release_dir "$BASE_DIR/$target" "$sha" || return 1
+  validate_release_dir "$BASE_DIR/$target" "$sha" || validate_legacy_release_dir "$BASE_DIR/$target" "$sha" || return 1
   printf '%s\n' "$target"
 }
 
@@ -485,46 +636,19 @@ reload_nginx() {
 }
 
 activate_release() {
-  local new_target=$1 old_current='' old_previous='' had_current=0 had_previous=0
-  if [[ -L "$CURRENT_LINK" ]]; then
-    old_current=$(validate_release_link "$CURRENT_LINK") || die "$EXIT_DEPLOY" 'The current symlink does not identify a valid NOVYRA release. It was not changed.'
-    had_current=1
-  elif [[ -e "$CURRENT_LINK" ]]; then
-    die "$EXIT_DEPLOY" "Current path exists but is not a managed symlink: $CURRENT_LINK"
-  fi
-  if [[ -L "$PREVIOUS_LINK" ]]; then
-    old_previous=$(validate_release_link "$PREVIOUS_LINK") || die "$EXIT_DEPLOY" 'The previous-release link is invalid. It was not changed.'
-    had_previous=1
-  elif [[ -e "$PREVIOUS_LINK" ]]; then
-    die "$EXIT_DEPLOY" "Previous-release path exists but is not a managed symlink: $PREVIOUS_LINK"
-  fi
-
-  if [[ "$had_current" -eq 1 && "$old_current" == "$new_target" ]]; then
-    log "Release $(basename "$new_target") is already active."
-    if [[ "$NGINX_CONFIG_CREATED" -eq 1 || "$NGINX_LINK_CREATED" -eq 1 ]]; then
-      reload_nginx || die "$EXIT_DEPLOY" 'Nginx reload/start failed while enabling the site; newly created site entries will be removed.'
-    fi
-    KEEP_NGINX_CONFIG=1
-    return
-  fi
-
-  if [[ "$had_current" -eq 1 ]]; then
-    atomic_link "$PREVIOUS_LINK" "$old_current" || die "$EXIT_DEPLOY" 'Could not record the previous release; the active release was left unchanged.'
-  fi
-  if ! atomic_link "$CURRENT_LINK" "$new_target"; then
-    restore_link "$PREVIOUS_LINK" "$had_previous" "$old_previous" || warn 'Could not restore the prior rollback pointer; inspect the previous symlink manually.'
-    die "$EXIT_DEPLOY" 'Could not switch the current release symlink.'
-  fi
-
-  info "Switched current to $(basename "$new_target"); asking systemd to reload Nginx."
-  if ! reload_nginx; then
-    error 'Nginx reload/start failed; restoring the prior current release.'
-    restore_link "$CURRENT_LINK" "$had_current" "$old_current" || warn 'Automatic current-release restoration failed. Use the documented rollback procedure.'
-    restore_link "$PREVIOUS_LINK" "$had_previous" "$old_previous" || warn 'Automatic rollback-pointer restoration failed.'
-    die "$EXIT_DEPLOY" 'Deployment was rolled back because Nginx did not accept the release.'
+  local new_target=$1 sha=${1#releases/release-} expected_owner=0
+  [[ "$new_target" =~ ^releases/release-[0-9a-fA-F]{40,64}$ ]] || die "$EXIT_DEPLOY" 'Invalid release target.'
+  if [[ "$TEST_MODE" == 1 ]]; then
+    expected_owner=$BUILD_UID
+    NOVYRA_RELEASE_EXPECTED_UID=$expected_owner NOVYRA_LOCK_DIR="$TEST_ROOT/locks" bash "$REPOSITORY_DIR/deploy/release-activate.sh" "$BASE_DIR" "$sha" \
+      || die "$EXIT_DEPLOY" 'Unified release activation or recovery failed; inspect the explicit release helper output.'
+  else
+    NOVYRA_RELEASE_EXPECTED_UID=$expected_owner bash "$REPOSITORY_DIR/deploy/release-activate.sh" "$BASE_DIR" "$sha" \
+      || die "$EXIT_DEPLOY" 'Unified release activation or recovery failed; inspect the explicit release helper output.'
   fi
   KEEP_NGINX_CONFIG=1
-  log "Nginx is active with release $(basename "$new_target")."
+  KEEP_SYSTEMD_UNIT=1
+  log "Unified frontend/backend release $sha is active and healthy."
 }
 
 show_status() {
@@ -549,6 +673,7 @@ show_status() {
     if active=$(validate_release_link "$CURRENT_LINK"); then
       local sha=${active#releases/release-}
       printf '  Active release: %s\n  Access: http://127.0.0.1:8088/ (local only)\n' "$sha"
+      if [[ -f "$BASE_DIR/$active/.venv/bin/python" ]]; then printf '  Release type: unified frontend/backend\n'; else printf '  Release type: legacy frontend-only (API unavailable)\n'; fi
       if [[ -L "$PREVIOUS_LINK" ]]; then
         local previous
         previous=$(validate_release_link "$PREVIOUS_LINK" 2>/dev/null || true)
@@ -572,6 +697,23 @@ show_status() {
   else
     printf '  Nginx: not active or unavailable\n'
   fi
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$BACKEND_SERVICE"; then
+    printf '  Backend systemd: active\n'
+  else
+    printf '  Backend systemd: not active or unavailable\n'
+  fi
+  if [[ -L "$CURRENT_LINK" ]] && command -v curl >/dev/null 2>&1; then
+    if curl --fail --silent --max-time 3 http://127.0.0.1:8765/api/v1/health | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("data",{}).get("status")=="ok" and d.get("meta",{}).get("api_version")=="v1" else 1)' >/dev/null 2>&1; then
+      printf '  Backend API: healthy\n'
+    else
+      printf '  Backend API: unhealthy or unavailable\n'
+    fi
+    if curl --fail --silent --max-time 3 http://127.0.0.1:8088/ >/dev/null 2>&1 && curl --fail --silent --max-time 3 http://127.0.0.1:8088/api/v1/health | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("data",{}).get("status")=="ok" else 1)' >/dev/null 2>&1; then
+      printf '  Frontend and Nginx API proxy: responding\n'
+    else
+      printf '  Frontend or Nginx API proxy: unhealthy or unavailable\n'
+    fi
+  fi
 }
 
 run_install_or_update() {
@@ -594,6 +736,7 @@ run_install_or_update() {
   fi
 
   ensure_directories
+  acquire_operation_lock
   if [[ -d "$REPOSITORY_DIR/.git" ]]; then
     info 'Validating existing repository before any update.'
     validate_repository
@@ -611,6 +754,7 @@ run_install_or_update() {
   release_target="releases/${release_dir##*/}"
 
   install_nginx_site
+  install_backend_unit
   activate_release "$release_target"
   log "Installation complete. Active commit: $sha"
   log 'Open http://127.0.0.1:8088 on the server, or use the documented SSH tunnel from an administrator workstation.'
@@ -620,6 +764,7 @@ run_install_or_update() {
 run_rollback() {
   validate_paths
   require_root
+  acquire_operation_lock
   detect_platform
   check_dependencies
   [[ -L "$CURRENT_LINK" ]] || die "$EXIT_DEPLOY" 'There is no active NOVYRA release to roll back.'
