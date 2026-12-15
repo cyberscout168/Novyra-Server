@@ -398,3 +398,13 @@ Additional hardening:
 - Python runtime dependencies remain version ranges without a hash-locked artifact set. The installer uses a sanitized pip environment and HTTPS PyPI but does not verify signed source commits or package provenance. Obtain an approved signing/attestation trust anchor and generate/verify a reproducible dependency lock before production.
 - The API has no authentication and must remain loopback-only; there is no supported uninstall. The systemd, Nginx, collector permission, persistence, and recovery behavior must be validated on the target Debian release.
 - `v1.0.0-rc.1` release gates: **NOT PASSED**. No release notes, GitHub Release, or stable tag were created.
+
+## GitHub task-commit delivery
+
+- Repository: `https://github.com/cyberscout168/Novyra-Server`, branch `main`.
+- Task commits:
+  - 03.10 — `4f1eb48edae31752c5df072ceff9d25ef2631b55`
+  - 03.11 — `12679ead2d33caf1025b68857c36cf59941d1780`
+  - 03.12 — `a8eb35624808fd803c9e834738b254eb4a811218`
+- Non-force push succeeded from the fetched `origin/main` baseline `997de53147ea3fff9b5197b63fc8542ece4856b8` through Task 03.12 (`997de53..a8eb356 main -> main`).
+- A subsequent `git fetch` and `git ls-remote origin refs/heads/main` both confirmed `a8eb35624808fd803c9e834738b254eb4a811218`, matching the Task 03.12 commit. The final report-only commit that records this delivery is pushed and verified separately; see the final delivery response for the resulting remote HEAD.

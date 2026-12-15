@@ -47,5 +47,6 @@
 - [x] Task 03.12 update README/changelog, architecture/API/installation/operations/security/testing guidance, and add troubleshooting/service-management guides.
 - [x] Task 03.12 run available frontend, static release-contract, shell syntax, and whitespace checks; record exact outcomes and deferred cases in `report.md`.
 - [ ] Task 03.12 complete Python, ShellCheck, installer symlink-dependent, and isolated Debian end-to-end checks; blockers are recorded in `report.md`.
-- [ ] Push the authorized `main` branch after all task commits; verify GitHub remote HEAD and record the result.
+- [x] Push the task commits on the authorized `main` branch and verify remote HEAD at `a8eb35624808fd803c9e834738b254eb4a811218`.
+- [x] Task commits: 03.10 `4f1eb48edae31752c5df072ceff9d25ef2631b55`; 03.11 `12679ead2d33caf1025b68857c36cf59941d1780`; 03.12 `a8eb35624808fd803c9e834738b254eb4a811218`.
 - [ ] `v1.0.0-rc.1` release gates: NOT PASSED while mandatory Debian integration and rollback validation remain deferred.
