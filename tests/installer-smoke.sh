@@ -10,6 +10,7 @@ REMOTE_DIR="$TEST_ROOT/origin.git"
 SEED_DIR="$TEST_ROOT/seed"
 MOCK_BIN="$TEST_ROOT/bin"
 INSTALL_ROOT="$TEST_ROOT/install"
+REAL_MKTEMP=$(command -v mktemp)
 
 cleanup() {
   case "$TEST_ROOT" in
@@ -45,6 +46,7 @@ export NOVYRA_BASE_DIR="$INSTALL_ROOT"
 export NOVYRA_NGINX_AVAILABLE_DIR="$TEST_ROOT/nginx/available"
 export NOVYRA_NGINX_ENABLED_DIR="$TEST_ROOT/nginx/enabled"
 export NOVYRA_SYSTEMD_UNIT_DIR="$TEST_ROOT/systemd"
+export MOCK_BASE_DIR="$INSTALL_ROOT"
 export MOCK_LOG="$TEST_ROOT/mock-commands.log"
 export MOCK_NGINX_ACTIVE_FILE="$TEST_ROOT/nginx-active"
 export MOCK_BACKEND_ACTIVE_FILE="$TEST_ROOT/backend-active"
@@ -161,13 +163,30 @@ if [[ "$url" == */api/v1/health && "${MOCK_CURL_FAIL_HEALTH:-0}" == 1 && ! -e "$
   touch "$MOCK_ROOT/health-failed"
   exit 22
 fi
+if [[ "$url" == */8088/ && "${MOCK_CURL_FAIL_FRONTEND:-0}" == 1 && ! -e "$MOCK_ROOT/frontend-failed" ]]; then
+  touch "$MOCK_ROOT/frontend-failed"
+  exit 22
+fi
 case "$url" in
   */api/v1/health) printf '{"data":{"status":"ok"},"meta":{"api_version":"v1"}}\n' ;;
   *) printf '<html><body>NOVYRA fixture</body></html>\n' ;;
 esac
 MOCK_CURL
-chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemctl" "$MOCK_BIN/python3" "$MOCK_BIN/curl"
+cat > "$MOCK_BIN/mktemp" <<'MOCK_MKTEMP'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "$MOCK_BASE_DIR/.maintenance.tmp.XXXXXX" ]]; then
+  if [[ "${MOCK_MKTEMP_FAIL_MAINTENANCE_ONCE:-0}" == 1 && -e "$MOCK_ROOT/maintenance-created" && ! -e "$MOCK_ROOT/maintenance-failed" ]]; then
+    touch "$MOCK_ROOT/maintenance-failed"
+    exit 1
+  fi
+  touch "$MOCK_ROOT/maintenance-created"
+fi
+exec "$REAL_MKTEMP" "$@"
+MOCK_MKTEMP
+chmod +x "$MOCK_BIN/npm" "$MOCK_BIN/nginx" "$MOCK_BIN/systemctl" "$MOCK_BIN/python3" "$MOCK_BIN/curl" "$MOCK_BIN/mktemp"
 export MOCK_ROOT="$TEST_ROOT"
+export REAL_MKTEMP
 
 git init --bare --initial-branch=main "$REMOTE_DIR" >/dev/null
 git init --initial-branch=main "$SEED_DIR" >/dev/null
@@ -256,6 +275,15 @@ health_failure=$(expect_exit 7 'backend health failure' update)
 [[ "$health_failure" == *'Previous release restored and health checks passed.'* ]] || fail 'backend health failure recovery was not reported healthy'
 unset MOCK_CURL_FAIL_HEALTH
 pass 'health-check failure restores the prior release'
+
+rm -f -- "$MOCK_ROOT/maintenance-created" "$MOCK_ROOT/maintenance-failed"
+export MOCK_CURL_FAIL_FRONTEND=1
+export MOCK_MKTEMP_FAIL_MAINTENANCE_ONCE=1
+guard_failure=$(expect_exit 7 'maintenance refresh failure during recovery' update)
+[[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$FIRST_SHA" ]] || fail 'maintenance refresh failure prevented pointer restoration'
+[[ "$guard_failure" == *'prior release pointers and service were restored, but the maintenance guard was unavailable'* ]] || fail 'maintenance refresh failure recovery result was not reported'
+unset MOCK_CURL_FAIL_FRONTEND MOCK_MKTEMP_FAIL_MAINTENANCE_ONCE
+pass 'maintenance-guard failure still restores prior release pointers'
 
 expect_exit 0 'successful update' update >/dev/null
 [[ "$(readlink "$INSTALL_ROOT/current")" == "releases/release-$SECOND_SHA" ]] || fail 'successful update did not activate the remote commit'

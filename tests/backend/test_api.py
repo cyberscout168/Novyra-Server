@@ -193,3 +193,6 @@ def test_server_entry_point_binds_only_to_loopback(monkeypatch):
     main.run()
     assert calls["host"] == "127.0.0.1"
     assert calls["port"] == 8765
+    assert calls["limit_concurrency"] == 32
+    assert calls["timeout_keep_alive"] == 5
+    assert calls["h11_max_incomplete_event_size"] == 16_384

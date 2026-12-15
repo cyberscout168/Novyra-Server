@@ -41,7 +41,9 @@
 - [x] Task 03.10 mocked/static regression coverage and operator update/rollback guidance added; source-level checks passed on the DevPC.
 - [ ] Task 03.10 full mocked installer activation/rollback run: DEFERRED because Git Bash on this Windows filesystem cannot create/read POSIX symlinks (smoke suite exits 77 before deployment cases).
 - [ ] Task 03.10 real install, update, health-failure recovery, and manual rollback on isolated Debian with snapshot/network isolation: DEFERRED; no compliant Debian environment is available.
-- [ ] Task 03.11 security/reliability audit, fixes, regression tests, residual-risk documentation, and task commit.
+- [x] Task 03.11 source security/reliability audit, confirmed recovery fix, bounded API/proxy requests, pip environment isolation, service hardening, regression coverage, and residual-risk documentation.
+- [ ] Task 03.11 production supply-chain gate: approve a trusted source-signing key and generate/verify a reproducible Python dependency lock with artifact hashes; current repository has no authorized trust key or lock.
+- [ ] Task 03.11 run Python, Nginx, systemd, and real network-exposure checks in isolated Debian; no compliant target is available.
 - [ ] Task 03.12 complete QA matrix, finalize README/CHANGELOG/release notes and documentation, capture test evidence, and task commit.
 - [ ] Push the authorized `main` branch after all task commits; verify GitHub remote HEAD and record the result.
 - [ ] `v1.0.0-rc.1` release gates: NOT PASSED while mandatory Debian integration and rollback validation remain deferred.

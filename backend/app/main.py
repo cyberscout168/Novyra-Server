@@ -165,4 +165,12 @@ async def inventory(request: Request) -> dict:
 def run() -> None:
     import uvicorn
 
-    uvicorn.run(app, host=SETTINGS.host, port=SETTINGS.port, access_log=False)
+    uvicorn.run(
+        app,
+        host=SETTINGS.host,
+        port=SETTINGS.port,
+        access_log=False,
+        limit_concurrency=SETTINGS.max_concurrent_requests,
+        timeout_keep_alive=SETTINGS.keep_alive_timeout_seconds,
+        h11_max_incomplete_event_size=SETTINGS.max_incomplete_request_bytes,
+    )

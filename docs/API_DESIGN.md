@@ -4,13 +4,14 @@
 
 This is the approved design contract implemented by the read-only backend under `backend/app/` and consumed by the frontend's typed aggregate inventory client. No mutation, service-status, gateway, or router-configuration endpoint is part of v1.
 
-The intended browser boundary is same-origin through the loopback Nginx site. A future Nginx config may proxy `/api/` to the backend, which binds only to `127.0.0.1`; that proxy is not configured yet and there is no direct public or LAN listener. Because loopback is not authentication, remote viewing remains through an operator-managed SSH tunnel. Any change to remote access requires a separate authentication and transport design.
+The browser boundary is same-origin through the loopback Nginx site. Nginx proxies `/api/` to the backend, which binds only to `127.0.0.1`; neither listener is public by default. Because loopback is not authentication, remote viewing remains through an operator-managed SSH tunnel. Any change to remote access requires a separate authentication and transport design. Real proxy/service behavior still requires isolated Debian validation.
 
-The development ASGI entry point is `python -m backend.app` and fixes its listener to `127.0.0.1:8765`. No service or Nginx proxy is installed/configured by the backend task. FastAPI's interactive documentation and OpenAPI routes are disabled to avoid exposing an unnecessary interface.
+The ASGI entry point is `python -m backend.app` and fixes its listener to `127.0.0.1:8765`. The installer configures a systemd unit and Nginx proxy. FastAPI's interactive documentation and OpenAPI routes are disabled to avoid exposing an unnecessary interface.
 
 ## Conventions
 
 - Base path: `/api/v1`; methods are `GET`; request bodies and query parameters are not accepted.
+- Nginx limits proxied API request bodies to 1 KiB and bounds request/proxy timeouts. Uvicorn caps concurrent requests at 32, incomplete request data at 16 KiB, and keep-alive at 5 seconds.
 - JSON uses UTF-8 and `application/json`. Every success includes `data` and `meta`.
 - `meta.api_version` is the string `v1`; `meta.collected_at` is an RFC 3339 UTC timestamp ending in `Z`.
 - Integers are JSON integers. Measurements are numeric and use the units in the schema; unknown/unavailable measurements are `null`, never fabricated zeroes.

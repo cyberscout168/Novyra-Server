@@ -486,7 +486,18 @@ prepare_release() {
 
   info "Building the backend runtime inside staged release $sha."
   run_as_build_user python3 -m venv "$STAGING_DIR/.venv" || die "$EXIT_BUILD" 'Could not create the release-local Python environment.'
-  run_as_build_user env PIP_CONFIG_FILE=/dev/null PIP_NO_INPUT=1 PYTHONNOUSERSITE=1 "$STAGING_DIR/.venv/bin/python" -m pip install --disable-pip-version-check --no-input "$STAGING_DIR" || die "$EXIT_BUILD" 'Backend dependency/package installation failed; the active release was not changed.'
+  run_as_build_user env -i \
+    HOME="$BUILD_HOME" \
+    PATH='/usr/local/bin:/usr/bin:/bin' \
+    PIP_CONFIG_FILE=/dev/null \
+    PIP_INDEX_URL=https://pypi.org/simple \
+    PIP_EXTRA_INDEX_URL= \
+    PIP_FIND_LINKS= \
+    PIP_NO_INDEX=0 \
+    PIP_NO_INPUT=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONNOUSERSITE=1 \
+    "$STAGING_DIR/.venv/bin/python" -m pip install --disable-pip-version-check --no-input "$STAGING_DIR" || die "$EXIT_BUILD" 'Backend dependency/package installation failed; the active release was not changed.'
   run_as_build_user "$STAGING_DIR/.venv/bin/python" -c 'from backend.app.main import app; assert any(route.path == "/api/v1/health" for route in app.routes)' || die "$EXIT_BUILD" 'Backend import or health-route validation failed; the active release was not changed.'
 
   printf '%s\n' "$sha" > "$STAGING_DIR/.novyra-release" || die "$EXIT_DEPLOY" 'Could not write release integrity metadata.'

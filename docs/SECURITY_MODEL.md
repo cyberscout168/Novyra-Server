@@ -2,7 +2,7 @@
 
 ## Scope and trust boundary
 
-The backend source exposes only read-only OS inventory over `GET /api/v1/...`. It is designed for a local Control Center, not a public management plane. The future browser integration will use a same-origin Nginx proxy; the backend entry point fixes its listener to `127.0.0.1:8765`. Nginx currently serves only the static UI, with no API proxy. No backend service is installed or running as part of this task. Remote viewing remains an operator-managed SSH tunnel. No public listener is permitted.
+The backend exposes only read-only OS inventory over `GET /api/v1/...`. It is designed for a local Control Center, not a public management plane. Nginx serves the UI on `127.0.0.1:8088` and proxies `/api/` to the backend listener at `127.0.0.1:8765`; the installer configures a systemd unit using `DynamicUser=yes`. Real Nginx/systemd integration remains unverified until the isolated Debian gate passes. Remote viewing remains an operator-managed SSH tunnel. No public listener is permitted.
 
 Loopback binding is exposure reduction, not authentication. Other local users and a compromised browser are not prevented by this boundary. Before remote/network access is supported, separately define identity, authentication, authorization, CSRF/origin policy, transport, and session lifetime.
 
@@ -24,13 +24,15 @@ Loopback binding is exposure reduction, not authentication. Other local users an
 
 ## Validation, timeouts, and errors
 
-Use typed Pydantic response models; validate bounded values and collections before serialization. Keep request surface limited to GET endpoints with no body/query input. Apply a 2-second per-collector deadline and 5-second aggregate deadline. Return partial data with explicit status where possible; otherwise use the stable sanitized error envelope. Never return tracebacks, raw paths, or internal exception messages. Error text is not an authorization mechanism; clients branch on stable error codes.
+Use typed Pydantic response models; validate bounded values and collections before serialization. Keep request surface limited to GET endpoints with no body/query input. Nginx caps proxied API bodies at 1 KiB and applies bounded header/body/proxy timeouts. Uvicorn rejects excess concurrent requests above 32, limits incomplete HTTP request data to 16 KiB, and uses a 5-second keep-alive timeout. Apply a 2-second per-collector deadline and 5-second aggregate deadline. Return partial data with explicit status where possible; otherwise use the stable sanitized error envelope. Never return tracebacks, raw paths, or internal exception messages. Error text is not an authorization mechanism; clients branch on stable error codes.
 
 ## Process and operations
 
-Run unprivileged, with read access limited to required system inventory interfaces. Bind configuration is constrained to loopback and cannot be overridden to expose a listener publicly. No secrets are required by this service. Logs go to standard output/error for future service-manager collection and include stable event code/request ID only; redact host values, addresses, MACs, paths, headers, and raw collector output. Apply request and collection limits to prevent resource exhaustion.
+Run with a transient unprivileged `DynamicUser`, no ambient or bounding capabilities, `NoNewPrivileges`, a strict read-only system view, private temporary/devices, syscall/address-family restrictions, and explicit CPU, memory, task, and restart limits. Persistent service state/configuration directories are outside release content; no inventory database or secret store is used. Bind configuration is fixed to loopback and cannot be overridden to expose a listener publicly. Logs go to stdout/stderr for journald and contain stable event codes/request IDs only; host values, addresses, MACs, paths, headers, and raw collector output are not logged. Rotation/retention relies on the host's journald policy; no project-specific journal policy is installed.
 
-Future systemd sandboxing and exact `/proc`/`/sys` read allowances must be verified on the target Debian VM. No backend service, firewall, Nginx proxy, or host configuration is created by this task. Dependency ranges are declared in `pyproject.toml`; no packages were installed in this workspace.
+Installer updates accept only the official HTTPS repository URL and fast-forward `main`, record the full commit SHA in each release, and verify a SHA-256 manifest before activation. Pip configuration is isolated from caller environment and uses the canonical HTTPS PyPI index. These checks do **not** authenticate signed source provenance or pin/hash-lock Python distributions. A compromise of the authorized repository/account or package index remains a supply-chain risk; resolve this before production by approving a trusted signing/attestation key and a reproducible, hash-locked dependency artifact set.
+
+The systemd sandbox and exact `/proc`/`/sys` read behavior must be verified on the target Debian VM. No firewall or router configuration is performed. Python dependency ranges in `pyproject.toml` are not locked; no Python packages were installed in this workspace.
 
 ## Frontend mode separation
 
@@ -38,4 +40,4 @@ Demo data is fictional. Live mode must be explicit and may display only validate
 
 ## Residual risks and gates
 
-This API exposes selected private host metadata and has no authentication. Same-origin plus loopback does not isolate malicious local processes or fully address browser-origin attacks. Before any network-facing access, complete a threat review and approve authentication, authorization, CSRF/origin, and transport controls. Debian install, systemd, proxy, and recovery behavior remain unvalidated because Task 03.5 had no compliant isolated Debian environment.
+The API exposes selected private host metadata and has no authentication. Same-origin plus loopback does not isolate malicious local processes or fully address browser-origin attacks. Do not expose it beyond loopback/managed SSH tunneling; before any network-facing access, complete a threat review and approve authentication, authorization, CSRF/origin, and transport controls. Debian install, systemd, proxy, and recovery behavior remain unvalidated because no compliant isolated Debian environment is available.

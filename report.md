@@ -318,3 +318,29 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 - WSL lists only stopped Ubuntu and `docker-desktop` distributions; the Docker Engine API is unavailable. Neither is the required isolated Debian target. No installation, service configuration, or integration test was run on the DevPC.
 - Release checks are not equivalent to signed provenance: the local manifest detects content changes but does not authenticate the upstream commit or pin/hash-lock Python dependencies. These remain security/release risks for Task 03.11 review.
 - Task 03.10 implementation and static validation are recorded; Debian integration and release-gate approval are not claimed. The corresponding commit is identified in Git history after task commit creation.
+- Task 03.10 implementation commit: `4f1eb48edae31752c5df072ceff9d25ef2631b55` (`feat(release): add atomic frontend and backend releases`).
+
+---
+
+# NOVYRA Server — Task 03.11 security and reliability hardening
+
+## Audit findings and changes
+
+Reviewed the API boundary, schemas, collectors, frontend API handling, installer/update paths, release activation/recovery, Nginx, systemd, tests, and current security/operational documents.
+
+| Severity | Finding | Action and result |
+| --- | --- | --- |
+| HIGH | Updates track official `main` and resolve Python dependencies from broad, unhashed version ranges; no independent signature/attestation trust anchor exists. | Sanitized pip's environment, disabled caller-supplied index/find-links configuration, and fixed its index to HTTPS PyPI. Existing installer checks the exact official remote, fast-forward history, records the full commit SHA, and hashes staged release content. **Residual risk remains:** these controls do not authenticate signed upstream provenance or pin/hash-lock Python artifacts. No authorized trust key or verified lockfile is available; production supply-chain approval is unresolved. |
+| MEDIUM | Automatic recovery returned before restoring release pointers when its maintenance marker could not be refreshed. | Recovery now continues pointer/service restoration under the deployment lock, preserves an existing regular maintenance guard, and clearly reports when the guard is unavailable and mixed-version responses cannot be ruled out. Added a mocked installer scenario and a static regression test. |
+
+Additional hardening:
+
+- Uvicorn now caps concurrency at 32, incomplete request data at 16 KiB, and keep-alive at five seconds. The loopback Nginx config caps API bodies at 1 KiB, applies short client header/body and send timeouts, and sends a fixed backend `Host`.
+- The systemd unit has explicit restart-rate limits and an empty capability set in addition to its dynamic unprivileged user, strict filesystem protection, resource ceilings, and syscall/address-family restrictions.
+- Updated the API, architecture, and security model documentation to match implemented proxy/service boundaries and to state authentication, package provenance, journald-retention, and Debian-validation limits.
+
+## Task 03.11 validation status
+
+- Node release-contract and frontend tests, TypeScript checks/build, Bash syntax, and whitespace checks are run for this task; results are recorded in the consolidated QA section after Task 03.12 validation.
+- Python backend tests/syntax checks, ShellCheck, Nginx/systemd validation, exposed-listener checks, and Debian runtime behavior remain unverified in this Windows workspace. No host installation or privileged integration testing was performed.
+- Release readiness remains blocked by (1) unresolved signed-source/dependency-hash provenance and (2) mandatory isolated Debian installation/update/rollback validation.

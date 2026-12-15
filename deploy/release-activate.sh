@@ -132,10 +132,14 @@ FAILED_HAD_PREVIOUS=0
 ACTIVATION_STARTED=0
 
 recover_previous() {
-  local recovered=1
+  local recovered=1 maintenance_set=1
   if ! write_maintenance; then
-    printf '[NOVYRA release] CRITICAL: maintenance mode could not be established; release links were left as-is to avoid concurrent component switching.\n' >&2
-    return 1
+    if [[ -f "$MAINTENANCE_FILE" && ! -L "$MAINTENANCE_FILE" ]]; then
+      printf '[NOVYRA release] WARNING: maintenance marker refresh failed; the existing guard remains active.\n' >&2
+    else
+      maintenance_set=0
+      printf '[NOVYRA release] CRITICAL: maintenance guard is unavailable; restoring release pointers and service state under the deployment lock, but mixed-version responses cannot be ruled out.\n' >&2
+    fi
   fi
   if (( FAILED_HAD_CURRENT )); then
     set_link "$CURRENT_LINK" "$FAILED_OLD_CURRENT" || recovered=0
@@ -159,13 +163,22 @@ recover_previous() {
     systemctl stop "$SERVICE" || recovered=0
   fi
   nginx_start_or_reload || recovered=0
-  remove_maintenance || recovered=0
+  if (( maintenance_set )); then remove_maintenance || recovered=0; fi
   if (( FAILED_HAD_CURRENT )); then
     if [[ -x "$BASE_DIR/$FAILED_OLD_CURRENT/.venv/bin/python" ]]; then health_frontend_and_proxy || recovered=0
     else health_frontend_only || recovered=0; fi
   fi
-  if (( recovered )); then info 'Previous release restored and health checks passed.'; else printf '[NOVYRA release] CRITICAL: automatic recovery was incomplete; inspect systemd, Nginx, and current/previous links.\n' >&2; fi
-  return "$((1-recovered))"
+  if (( recovered && maintenance_set )); then
+    if (( FAILED_HAD_CURRENT )); then info 'Previous release restored and health checks passed.'
+    else info 'Failed release deactivated; there was no previous known-good release to restore.'; fi
+    return 0
+  fi
+  if (( recovered )); then
+    printf '[NOVYRA release] CRITICAL: prior release pointers and service were restored, but the maintenance guard was unavailable; verify recovery and client-visible state.\n' >&2
+  else
+    printf '[NOVYRA release] CRITICAL: automatic recovery was incomplete; inspect systemd, Nginx, and current/previous links.\n' >&2
+  fi
+  return 1
 }
 
 on_exit() {

@@ -2,6 +2,8 @@
 Description=NOVYRA Server read-only inventory API
 After=network.target
 Before=nginx.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -16,6 +18,8 @@ RestartSec=2s
 TimeoutStartSec=10s
 TimeoutStopSec=10s
 UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

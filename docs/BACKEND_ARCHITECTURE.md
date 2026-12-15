@@ -2,13 +2,13 @@
 
 ## Status
 
-The read-only backend source is implemented under `backend/app/` using the approved Python/FastAPI/Pydantic design. It exposes the versioned contract in [API design](API_DESIGN.md). No service is installed, and no Nginx proxy is configured. Task 03.5's isolated Debian validation remains blocked, so target Debian compatibility, service integration, and real Linux behavior are unverified. This task therefore limits verification to mocked tests and static review.
+The read-only backend source is implemented under `backend/app/` using the approved Python/FastAPI/Pydantic design. It exposes the versioned contract in [API design](API_DESIGN.md). The installer now provides a systemd unit and loopback Nginx proxy; their real Debian behavior remains unverified because no isolated Debian target is available. Source review and mocked tests do not establish service integration or real Linux behavior.
 
 ## Technology decision
 
 Use Python 3.11 or newer, FastAPI, and Pydantic v2 for the first API implementation. FastAPI provides typed HTTP routing, request/response validation and generated OpenAPI; Pydantic gives explicit schema validation at the process boundary; Python is a practical fit for read-only Linux inventory interfaces and Debian packaging. Keep the service modular and limited to inventory reads. This is a technology decision, not approval to add dependencies in this documentation task.
 
-`pyproject.toml` bounds runtime dependencies to FastAPI 0.115–<1, Pydantic 2.9–<3, and Uvicorn 0.34–<1; test extras bound pytest 8–<9 and HTTPX 0.27–<1. These ranges are compatibility constraints, not tested/pinned releases. No lockfile is included. Verify exact compatible versions, interpreter availability, supported Debian release, and packaging after the isolated Debian gate. Do not install Python packages into the system interpreter; use a controlled virtual environment or reviewed Debian packaging. No package installation or runtime execution was performed for this task.
+`pyproject.toml` bounds runtime dependencies to FastAPI 0.115–<1, Pydantic 2.9–<3, and Uvicorn 0.34–<1; test extras bound pytest 8–<9 and HTTPX 0.27–<1. These ranges are not a lockfile and do not authenticate package artifacts. The installer uses a release-local virtual environment, a clean pip environment, and the canonical HTTPS PyPI index. Exact versions/hashes, supported Debian release, and packaging still require review before production.
 
 ## Modules and responsibilities
 
@@ -41,21 +41,21 @@ Khmer Control Center (browser)
   -> typed route -> inventory service -> fixed read-only collectors
 ```
 
-The ASGI entry point fixes the backend bind to `127.0.0.1:8765`; it does not accept a bind-address environment override. Nginx proxying is a future deployment change and must retain loopback-only exposure. Same-origin access avoids a broad CORS policy; no CORS middleware is enabled. Remote use is limited to an operator-created SSH tunnel until a separate access-control design is approved. Loopback is not user authentication; local users and browser compromise remain in the trust model.
+The ASGI entry point fixes the backend bind to `127.0.0.1:8765`; it does not accept a bind-address environment override. Nginx proxies same-origin `/api/` requests and also binds only to loopback. Same-origin access avoids a broad CORS policy; no CORS middleware is enabled. Remote use is limited to an operator-created SSH tunnel until a separate access-control design is approved. Loopback is not user authentication; local users and browser compromise remain in the trust model.
 
-The browser validates/maps v1 responses into view models. Demo and Live data providers remain distinct; Live errors must not silently render fictional demo data. Current UI is demo-only and no API client exists.
+The browser validates/maps v1 responses into view models. Demo and Live data providers remain distinct; Live errors must not silently render fictional demo data.
 
 ## Configuration and logging boundary
 
-Only the fixed loopback bind/port, collector budgets, and collection limits are settings. The bind address is constant in code; no environment variable enables a public listener. No secrets are needed by this read-only service. Do not log request bodies, authorization material, environment dumps, full host paths, raw interface addresses, MAC addresses, or collector raw output. Logs use stable event/error codes and a request correlation ID. Public errors are sanitized separately from diagnostic logs.
+Only the fixed loopback bind/port, collector budgets, request concurrency/timeouts, and collection limits are settings. The bind address is constant in code; no environment variable enables a public listener. Uvicorn caps concurrency at 32 and incomplete HTTP request data at 16 KiB; Nginx further caps API bodies at 1 KiB. No secrets are needed by this read-only service. Do not log request bodies, authorization material, environment dumps, full host paths, raw interface addresses, MAC addresses, or collector raw output. Logs use stable event/error codes and a request correlation ID. Public errors are sanitized separately from diagnostic logs.
 
 Collectors do not accept paths, commands, interface names, or other selectors from HTTP input. Any OS paths used internally are fixed constants; kernel-enumerated interface/device names are validated before they are used to read fixed sysfs entries. Requests with query parameters or a declared GET body are rejected. Never use subprocess or shell execution; this API has no command execution facility.
 
 ## Runtime privilege model
 
-Run as a dedicated unprivileged system account with no login shell, no supplementary administrative groups, and no Linux capabilities. It needs read access only to selected kernel/system inventory interfaces. It must not run as root, write system configuration, manage services, change routes/firewall, or access secret stores. If a required metric cannot be read unprivileged, return null/unavailable; do not broaden privilege to make a dashboard field appear populated.
+The installed systemd unit uses `DynamicUser=yes`, an empty capability set, `NoNewPrivileges`, a strict read-only system view, private temporary/device namespaces, syscall/address-family restrictions, and CPU/memory/task/restart limits. Its writable state/configuration directories are separate from immutable releases. It needs read access only to selected kernel/system inventory interfaces. If a required metric cannot be read unprivileged, return null/unavailable; do not broaden privilege to make a dashboard field appear populated.
 
-Future service hardening should grant read-only access to only required `/proc` and `/sys` information, use a private writable runtime directory only if required, and deny unrelated writes/devices. Exact systemd sandbox directives and ownership require Debian VM validation and a separate deployment review; none are installed or configured by this task.
+Verify exact systemd directive support and required `/proc`/`/sys` reads on the supported Debian VM before production use.
 
 ## Collection and failure behavior
 
@@ -67,7 +67,7 @@ The API does not collect GPU utilization, CPU temperature, SMART/RAID health, pe
 
 ## Deferred gates
 
-- Complete Task 03.5 baseline in an isolated Debian VM with snapshot/network isolation; the latest recorded attempt had no compliant VM/engine and did not run the installer matrix.
-- Verify target Debian, Python and package lifecycle, unprivileged read access, service hardening, Nginx proxy and rollback behavior in that environment.
-- Validate this implementation in the isolated Debian environment before wiring Live mode; keep the current demo provider usable and visibly labeled.
+- Complete the installer, Nginx/systemd, Live API, update, and rollback matrix in an isolated Debian VM with snapshot/network isolation.
+- Verify target Debian, Python/package lifecycle, unprivileged read access, service hardening, and recovery behavior in that environment.
+- Authenticate source provenance and pin/hash-lock Python dependencies before production release.
 - Design authentication before any access beyond loopback and an operator-managed SSH tunnel.
