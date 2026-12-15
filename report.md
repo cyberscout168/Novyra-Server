@@ -234,7 +234,8 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 ## Git delivery and remaining work
 
 - Starting commit: `684c0b06fd79329349cab1d958add8b9ce587aa4`.
-- Feature commit: pending.
-- Push status: pending remote-history check and commit.
+- Feature commit: `0365e0683db7f59c24e1e89348fc7be28b68db77` (`feat(backend): implement read-only Linux system inventory API`).
+- `git fetch origin` confirmed `origin/main` was still at the starting commit before push. The feature commit was a fast-forward and pushed successfully; GitHub reported `684c0b0..0365e06 main -> main`.
+- This report status update is committed separately after the feature commit so the report records the confirmed SHA and push result.
 - Blockers: mocked tests still need execution in a Python 3.11+ development environment; real collectors and runtime permissions need validation only in the required isolated Debian environment after the Task 03.5 gate.
 - Recommended next task: provide the isolated Debian VM and complete the Task 03.5 installer baseline, then run the backend integration matrix there. Proceed to frontend Demo/Live integration only after those checks and contract behavior are confirmed.
