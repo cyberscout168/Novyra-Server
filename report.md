@@ -276,7 +276,8 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 ## Git delivery and remaining work
 
 - Starting commit: `997de53147ea3fff9b5197b63fc8542ece4856b8`.
-- Feature commit: pending at report authoring time.
-- Push status: pending remote-history/access verification; no push result is claimed yet.
+- Feature commit: `7ddfd82b1be975ca854ef04583b4f1c46c981b30` (`feat(ui): integrate Control Center with live backend API`).
+- Push status: not pushed. `git fetch origin` was blocked because `.git/FETCH_HEAD` is read-only. Although the existing `origin/main` tracking ref still equals the starting commit, it may be stale, so remote history could not be safely verified and no push was attempted.
+- Final report update commit: recorded after the feature commit; its SHA is reported in the delivery response.
 - Remaining blockers: complete Task 03.5 in an isolated Debian environment, configure and validate the same-origin `/api/` proxy in that authorized environment, and perform real frontend/backend and visual validation there. Backend mocked Python tests are also still pending a usable Python 3.11+ development environment.
 - Recommended next task: provision the isolated Debian VM and complete the Task 03.5 installer baseline, then validate the loopback proxy and Task 03.8 Live UI against the backend in that environment before starting Task 03.9.
