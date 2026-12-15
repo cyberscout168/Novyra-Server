@@ -4,6 +4,8 @@
 
 Assets include administrator sessions, host and network configuration, file data, application secrets, backup credentials, and audit history. Treat the browser, LAN, plugins/images, and network devices as untrusted inputs. The API, privileged agent, operating system, and secret store form separate trust boundaries.
 
+This is the broad future product security policy. For the initial read-only inventory API, use [SECURITY_MODEL.md](SECURITY_MODEL.md): it is loopback-only and does not claim authentication. The requirements below for authenticated management operations apply before any such operation or access beyond the local/SSH-tunnel boundary is introduced.
+
 ## Requirements
 
 - Bind management interfaces to loopback or explicitly selected trusted management networks by default; do not expose them publicly by default.

@@ -1,6 +1,6 @@
 # Architecture decisions
 
-This index distinguishes proposals from approved choices. No stack decision has been approved by this initial audit.
+This index distinguishes proposals from approved choices. See the status on each decision; the API technology selection below is approved for the read-only backend slice, while exact dependency versions and Debian packaging remain unverified.
 
 ## ADR-0001: Keep the first milestone documentation and boundaries focused
 
@@ -37,9 +37,16 @@ This index distinguishes proposals from approved choices. No stack decision has 
 - **Decision:** Build with the existing npm scripts as an unprivileged user, retain output in commit-named release directories, serve only the active release through a dedicated Nginx site bound to `127.0.0.1:8088`, and switch a `current` symlink only after build and Nginx validation pass. Keep a `previous` release pointer and never prune releases automatically.
 - **Consequences:** Local access or an administrator-created SSH tunnel is needed by default. Nginx domain exposure, HTTPS, package installation, and release cleanup remain explicit operator decisions. This does not establish a backend or a general-purpose system installer.
 
+## ADR-0006: Use Python 3, FastAPI, and Pydantic for the read-only API
+
+- **Status:** Accepted for the initial read-only API architecture; exact versions and deployment support pending Debian validation.
+- **Context:** Task 03.6 requires a typed, versioned API for a small set of Linux inventory reads, without implementing it or adding dependencies. The UI is React/TypeScript and currently consumes only fictional demo view models.
+- **Decision:** Use Python 3.11 or newer with FastAPI and Pydantic v2. Keep routing, response schemas, aggregation, fixed read-only collectors, configuration, errors, and redacted logging in separate modules. Run unprivileged and bind only to `127.0.0.1`; expose through same-origin Nginx only after deployment review. The v1 contract is read-only and does not include a privileged agent or mutation route.
+- **Consequences:** FastAPI/Pydantic provide typed request/response boundaries and schema validation; Python fits the narrow Linux inventory use case. The exact supported Debian release, Python/package versions, ASGI server, packaging and service hardening are not yet verified because Task 03.5 has no compliant Debian test environment. No dependency is added by this decision. Authentication remains required before access beyond the local/SSH-tunnel boundary.
+
 ## Decisions awaiting evidence
 
-- UI framework; API implementation language; privileged agent language and IPC.
+- Exact API package versions, supported Debian release and deployment method; privileged agent language and IPC if a later requirement justifies one.
 - State database and secret store.
 - Debian release and installer/image toolchain.
 - Network manager, DHCP/DNS services, firewall integration, and device-specific router scope.

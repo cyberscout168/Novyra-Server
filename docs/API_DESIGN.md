@@ -1,33 +1,106 @@
-# Future Control Center API direction
+# NOVYRA Server API v1 design
 
-## Status
+## Status and scope
 
-Proposed frontend integration boundary only. No server API exists, no endpoint here is implemented, and the UI does not make network requests. This document does not select a transport or authentication implementation.
+This is the approved design contract for a future read-only inventory API. It is not implemented, and the current Control Center does not issue API requests. The response shapes below are normative for the first implementation unless a later decision record changes them. No mutation, service-status, gateway, or router-configuration endpoint is part of v1.
 
-## Requirements
+The API is a same-origin browser interface served through the existing loopback Nginx site. Nginx may proxy `/api/` to a backend bound only to `127.0.0.1`; there is no direct public or LAN listener. Because loopback is not authentication, remote viewing remains through an operator-managed SSH tunnel. Any change to remote access requires a separate authentication and transport design.
 
-- Begin with explicitly read-only inventory endpoints for the prototype's needs.
-- Keep management endpoints local/trusted by default; never expose a public management API by default.
-- Authenticate and authorize every request before any host data is returned. Decide session, CSRF, origin, and local transport protections before connecting this UI.
-- Return typed, versioned responses and structured errors. Distinguish unavailable data from zero values and partial inventory.
-- Keep server secrets out of frontend bundles, browser storage, URLs, diagnostics, and logs.
-- Do not add mutation endpoints to this UI milestone. Any later mutation requires a separate design, explicit user confirmation, authorization, audit, validation, and recovery controls.
+## Conventions
 
-## Candidate read-only resources
+- Base path: `/api/v1`; methods are `GET`; request bodies and query parameters are not accepted.
+- JSON uses UTF-8 and `application/json`. Every success includes `data` and `meta`.
+- `meta.api_version` is the string `v1`; `meta.collected_at` is an RFC 3339 UTC timestamp ending in `Z`.
+- Integers are JSON integers. Measurements are numeric and use the units in the schema; unknown/unavailable measurements are `null`, never fabricated zeroes.
+- All inventory resource objects include `collection_status`: `complete`, `partial`, or `unavailable`. `unavailable_reason` is a stable reason code or `null`. For unavailable resources, data fields are null and collections are empty. A partial resource can contain usable values and nulls.
+- Collection is a point-in-time read. Each resource uses its own collection timestamp only through the top-level `meta.collected_at`; aggregate inventory records a common collection window represented by its start and end timestamps.
+- No response includes raw command output, credentials, environment variables, serial numbers, user-home paths, routes, DNS configuration, wireless credentials, or arbitrary file contents.
 
-These are illustrative names, not an approved contract:
+## Endpoints and success schemas
 
-| Resource | Candidate response contents |
+### `GET /api/v1/health`
+
+Readiness only; do not disclose host inventory here.
+
+```json
+{
+  "data": { "status": "ok" },
+  "meta": { "api_version": "v1", "collected_at": "2026-01-01T00:00:00Z" }
+}
+```
+
+`status` is `ok` or `degraded`. Return HTTP 200 when the API is ready to serve requests and HTTP 503 when it is not ready. Health does not expose hostname, versions, paths, or exception details.
+
+### `GET /api/v1/system`
+
+`data` fields: `collection_status: string`, `unavailable_reason: string|null`, `hostname: string|null`, `distribution: string|null`, `release: string|null`, `kernel: string|null`, `architecture: string|null`, `uptime_seconds: number|null`. Uptime is elapsed seconds, nonnegative; distribution/release/kernel are display values, not trusted identifiers. Hostname is exposed only to this loopback/trusted UI.
+
+### `GET /api/v1/inventory/cpu`
+
+`data` fields: `collection_status`, `unavailable_reason`, `model: string|null`, `architecture: string|null`, `logical_processors: integer|null`, `utilization_percent: number|null`, `load_average_1m: number|null`, `load_average_5m: number|null`, `load_average_15m: number|null`. Utilization is 0–100 percent; load averages are unitless. Unsupported metrics are null; do not infer utilization from load.
+
+### `GET /api/v1/inventory/memory`
+
+`data` fields: `collection_status`, `unavailable_reason`, `total_bytes: integer|null`, `used_bytes: integer|null`, `available_bytes: integer|null`, `utilization_percent: number|null`. Byte values are nonnegative. When all values are known, `used_bytes = total_bytes - available_bytes`; percent is `100 * used_bytes / total_bytes` for positive total. Values are sampled from OS memory accounting, not disk cache estimates invented by the UI.
+
+### `GET /api/v1/inventory/storage`
+
+`data` fields: `collection_status`, `unavailable_reason`, `devices: Device[]`, `filesystems: Filesystem[]`.
+
+`Device`: `name: string|null` (kernel device name only), `model: string|null`, `kind: "nvme"|"ssd"|"hdd"|"other"|"unknown"`, `capacity_bytes: integer|null`, `removable: boolean|null`.
+
+`Filesystem`: `device: string|null` (sanitized display source, not a stable identifier), `filesystem: string|null`, `mount_point: string|null`, `total_bytes: integer|null`, `used_bytes: integer|null`, `available_bytes: integer|null`. Omit pseudo-filesystems and per-user/private bind mounts; expose only needed system/data mount points. Do not include device serials, UUIDs, or arbitrary paths. Usage is the filesystem-reported value and may differ from device capacity.
+
+### `GET /api/v1/inventory/network`
+
+`data` fields: `collection_status`, `unavailable_reason`, `interfaces: Interface[]`.
+
+`Interface`: `name: string`, `kind: "ethernet"|"bridge"|"loopback"|"other"|"unknown"`, `state: "up"|"down"|"unknown"`, `mac_address: string|null`, `addresses: Address[]`, `link_speed_mbps: number|null`, `rx_bytes: integer|null`, `tx_bytes: integer|null`.
+
+`Address`: `family: "ipv4"|"ipv6"`, `address: string`, `prefix_length: integer`. Include only assigned interface addresses needed by the dashboard. These addresses, MACs, interface names, and host name are private host information: disclose them only through the loopback UI boundary. Do not return default routes, gateways, neighbors, SSIDs, or interface configuration. Counters are cumulative bytes since interface activation/reset; null means unavailable.
+
+### `GET /api/v1/inventory`
+
+`data` fields: `collection_status: string`, `collection_started_at: timestamp`, `collection_finished_at: timestamp`, `system: SystemData`, `cpu: CpuData`, `memory: MemoryData`, `storage: StorageData`, `network: NetworkData`. Nested schemas are exactly the `data` schemas above. Aggregate status is `complete` when all resources are complete, `partial` if any is partial/unavailable, and `unavailable` only if no inventory resource could be read. The top-level `meta.collected_at` equals `collection_finished_at`.
+
+For endpoint failure where no meaningful resource result can be returned, use the shared error envelope. An individual collector failure in an otherwise valid resource response is represented by its collection status and null/empty fields, not a made-up value.
+
+## Errors and validation
+
+All errors use this envelope and never include a traceback, filesystem path, command output, or secret:
+
+```json
+{
+  "error": {
+    "code": "request_timeout",
+    "message": "The inventory request timed out.",
+    "details": []
+  },
+  "meta": { "api_version": "v1", "request_id": "opaque-id" }
+}
+```
+
+`details` is an array of `{ "field": string, "reason": string }`; it is empty when there is no safe field-specific detail. Stable codes: `validation_error` (400), `not_found` (404), `method_not_allowed` (405), `request_timeout` (504), `collector_unavailable` (503), and `internal_error` (500). Error messages are safe display text; clients branch on code, not message. Unknown paths use 404. Requests with a body or query parameters are rejected with `validation_error`.
+
+Collectors have a maximum 2-second individual budget and an aggregate request budget of 5 seconds. A collector that exceeds its budget is cancelled/abandoned and marked unavailable if the rest of the resource can be returned; if the request itself exceeds 5 seconds, return 504. Do not retry automatically in a way that multiplies the budget. The frontend should use a 6-second abort deadline and show timeout/unavailable state with an explicit retry. Exact implementation mechanics are deferred to implementation, but the observable contract is fixed here.
+
+## Version and compatibility
+
+The URL major version is authoritative. Within `/v1`, additive optional fields may be added; clients must ignore unknown fields. Existing fields must not change type, unit, meaning, nullability, or enum values incompatibly. Removing/renaming fields, changing units/semantics, or adding a required field requires `/v2`. `meta.api_version` remains `v1` throughout v1. Pydantic response models must validate emitted payloads and reject invalid collector values before serialization.
+
+## Frontend mapping and operating modes
+
+Current `src/types.ts` models are presentation types, and `src/data/demo.ts` supplies fictional values. The future adapter maps wire data as follows:
+
+| API value | Current view model |
 | --- | --- |
-| `GET /api/v1/system` | Hostname, OS distribution/release, kernel, architecture, uptime |
-| `GET /api/v1/inventory/cpu` | Model, architecture, logical processor count, optional utilization sample |
-| `GET /api/v1/inventory/memory` | Total, used, and available bytes with a sample timestamp |
-| `GET /api/v1/storage` | Device identifiers, capacity, filesystem, used and available bytes, mount point |
-| `GET /api/v1/network/interfaces` | Interface name/type/state, MAC, addresses, link speed when available |
-| `GET /api/v1/services` | Allowlisted service identity, display description, observed state, category |
+| `system.hostname`, distribution, release, kernel, architecture | `SystemInfo`; format `uptime_seconds` as a localized duration |
+| CPU model, architecture, logical processors, utilization | `CpuInfo`; format the three load numbers for the current display string |
+| Memory byte counts | `MemoryInfo` GiB values using `bytes / 1,073,741,824` |
+| Storage byte counts, kind, filesystem, mount point | `StorageDevice`; convert bytes to GiB and map `nvme/ssd/hdd` to display labels; missing values need nullable view types or a visible unavailable placeholder |
+| Network interface and addresses/counters | `NetworkInterface`; format addresses, Mbps and byte counters for display; map enum values explicitly |
+| No v1 equivalent | `ServiceStatus`; Live mode must show an explicit unavailable/not-in-v1 state, never demo services |
 
-The API should identify the collection time and indicate when a field is unknown or unavailable. The frontend's `SystemInfo`, `CpuInfo`, `MemoryInfo`, `StorageDevice`, `NetworkInterface`, and `ServiceStatus` types are demo-facing view models, not wire schemas. A future adapter should validate and map versioned API responses to these view models.
+Demo mode remains an explicit local sample provider. Live mode calls the API and represents loading, partial data, unavailable data, timeout, and errors distinctly. A failed Live request must never silently substitute `createDemoSnapshot()` or retain fictional values under a Live label. If unavailable, show localized state and retry; do not present unknown as zero. The current app has no mode selector, API client, or Live mode; these are future frontend work, not implemented behavior.
 
-## Integration sequence
-
-Approve the authentication and transport model first. Define schemas and error semantics, then add a read-only adapter behind a typed interface while retaining the demo provider for local UI work. Never silently fall back from an API failure to stale or fictional data without a prominent state indicator.
+Authentication is intentionally not claimed by this read-only contract. Loopback binding and same-origin proxy reduce exposure but do not protect against other local users or a compromised browser. Before providing access beyond the local machine/administrator SSH tunnel, approve authentication, authorization, CSRF/origin, and transport protections.

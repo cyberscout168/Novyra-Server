@@ -2,31 +2,29 @@
 
 ## Status
 
-Initial proposal for review. This is a boundary and risk model, not a finalized technology selection or implemented system.
+Historical broad project proposal. The approved first backend slice is the narrower, read-only unprivileged service in [Backend architecture](BACKEND_ARCHITECTURE.md) and [API design](API_DESIGN.md). No backend is implemented.
 
 ## Proposed component boundaries
 
 1. **Base OS and installer:** Debian packages, boot/install workflow, identity, storage setup, localization, and recovery.
 2. **Control Center UI:** browser interface for authenticated operators; no direct privileged host access.
-3. **Management API:** versioned local API for read views and validated operations. It authenticates requests, authorizes actions, records audit events, and reports operation state.
-4. **Privileged host agent:** narrow local service that exposes named operations. It does not accept arbitrary shell commands or arbitrary file paths from the UI/API.
+3. **Read-only inventory API (first backend slice):** versioned local API for typed host inventory reads only. Authentication and remote access are not part of the current contract; no mutation operations are provided.
+4. **Privileged host agent (future proposal only):** not part of the initial read-only API. Revisit only if a separately approved feature needs privileged actions; it must never accept arbitrary shell commands or arbitrary file paths.
 5. **Service adapters:** isolated integrations for systemd/APT, storage, Samba, OpenSSH, containers, monitoring, and backup. Add an adapter only when its lifecycle and failure behavior are defined.
 6. **Network transaction manager:** stages and validates network changes, applies them with a timed rollback guard, and confirms only after management reachability is verified.
 7. **State and audit store:** durable desired configuration, operation journal, and append-oriented audit records, with schema versions and migration policy.
 
 ## Interaction shape
 
-The UI talks to the management API over a local protected endpoint. The API validates a typed request and passes an allowlisted operation to the privileged agent over a local IPC boundary. The agent checks preconditions again, uses fixed upstream tools/configuration interfaces, and returns structured status. Long-running work uses operation IDs and explicit states rather than holding an HTTP request open.
+For the initial read-only slice, the browser uses a same-origin Nginx path to a backend bound only to loopback. Typed routes call fixed read-only collectors; there is no privileged IPC or operation execution. Mutation workflows below remain future proposals and are not API v1 behavior.
 
 ```text
-Browser UI -> Management API -> typed operation boundary -> privileged agent
-                                                |                 |
-                                         audit/state store   upstream services
+Browser UI -> loopback Nginx -> read-only API -> inventory service -> fixed OS readers
 ```
 
-The diagram is logical; transport, language, packaging, and storage technology remain undecided.
+The initial backend technology and contract are recorded in ADR-0006 and the linked backend/API documents. Packaging and Debian support remain unverified.
 
-## API direction
+## Future management API direction
 
 - Use a versioned, local-only management API.
 - Separate read-only inventory from mutation endpoints.

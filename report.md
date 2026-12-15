@@ -146,3 +146,51 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 - Localization implementation commit: `c4562b703b37aad62e40c1f74551e55bb5be7b67` (`feat(ui): localize NOVYRA Server Control Center in Khmer`).
 - Push status: implementation commit pushed to `origin/main` without force and confirmed by GitHub; this final report update is committed and pushed in a following documentation commit.
 - Recommended next task: provide the isolated Debian VM and complete the Task 03.2 installer baseline matrix before starting Task 03.5 or any backend/API work.
+
+---
+
+# NOVYRA Server — Task 03.6 backend architecture and API contract
+
+## Repository and instruction review
+
+- Starting branch: `main`; starting `HEAD` and `origin/main`: `9b251477f809a31b6137d121a9d7c37841d128ce`.
+- The worktree was clean before changes. No `AGENTS.md` was found in the repository or searched parent locations.
+- Reviewed this report, `TODO.md`, the existing frontend/API/architecture/security documentation, `src/types.ts`, `src/data/demo.ts`, and `src/app/App.tsx`.
+- The frontend currently serves a fictional `DemoSnapshot` only. It has no API client, Live mode, or wire schemas. `ServiceStatus` is demo-only and is not part of the v1 contract.
+
+## Task 03.5 validation dependency
+
+- The available Task 03.5 record did not establish a compliant isolated Debian VM or disposable Debian machine with separate OS/filesystem/network and a recoverable snapshot. Environment readiness therefore failed and the installer test matrix did not run.
+- No Debian installer, system integration, backend, API, Nginx proxy, or systemd test was performed for Task 03.6. The DevPC was used only for repository/documentation work and was not used as an installation or integration target.
+- Debian release support, package versions, unprivileged inventory access, Nginx proxy behavior, service hardening, and installer rollback remain unresolved dependencies before backend implementation/deployment.
+
+## Architecture and contract decisions
+
+- Accepted Python 3.11+, FastAPI, and Pydantic v2 for the first read-only API architecture (ADR-0006). Exact versions, ASGI server configuration, packaging, and supported Debian release remain pending isolated Debian validation. No dependencies were installed or introduced.
+- Defined modular routing, response schemas, bounded aggregation, fixed read-only collectors, configuration, errors, and redacted logging. Runtime is a dedicated unprivileged account, loopback-only, with no privileged agent, command execution, or mutation API.
+- Specified `GET /api/v1/health`, `/system`, `/inventory`, and CPU, memory, storage, and network inventory endpoints. Defined typed JSON fields, units, nullability, collection status/timestamps, error envelope/codes, 2-second collector and 5-second request budgets, and v1 compatibility rules.
+- Documented same-origin frontend mapping, byte-to-GiB conversion, explicit Demo/Live separation, unavailable/timeout behavior, and prohibition on silent demo fallback. Live mode itself is not implemented.
+- Security contract excludes arbitrary commands/paths, shell execution, secrets, unnecessary private host data, public listeners, root requirements, and permissive CORS. Authentication for access beyond local/SSH-tunnel use remains a separate prerequisite.
+
+## Files changed
+
+- Added `docs/BACKEND_ARCHITECTURE.md` and `docs/SECURITY_MODEL.md`.
+- Updated `docs/API_DESIGN.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/DECISIONS.md`, `docs/README.md`, and `TODO.md`.
+- Appended this Task 03.6 record to `report.md`.
+- No application code, dependencies, installer, Nginx, systemd, firewall, or host configuration changed.
+
+## Validation actually performed
+
+- `git diff --check`: passed before the report append; rerun after all edits before commit.
+- Local Markdown link scan over changed documentation: no broken relative links found.
+- Manual contract review: endpoint names and shared envelopes are consistent; nested inventory schemas reuse endpoint resource data shapes; measurements state units; unknown values remain nullable; frontend mappings reflect existing TypeScript/demo types.
+- API implementation, Python checks, frontend checks, Debian validation, and integration tests were not run because this task changes documentation only and no backend exists. No implementation/test pass is claimed.
+- PowerShell/Git emitted line-ending normalization warnings (LF may be converted to CRLF) for edited existing Markdown files; `git diff --check` reported no whitespace errors.
+
+## Git delivery and remaining work
+
+- Starting commit: `9b251477f809a31b6137d121a9d7c37841d128ce`.
+- Final commit: pending.
+- Push status: pending remote-history safety check and commit.
+- Remaining blocker: provide an isolated Debian VM with snapshot and network separation, then complete Task 03.5 installer baseline before implementation/deployment validation.
+- Recommended next task: complete the isolated Debian readiness and Task 03.5 baseline matrix; after it passes, implement the API contract in a separate Task 03.7 while retaining explicit Demo/Live UI states.

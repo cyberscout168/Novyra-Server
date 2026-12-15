@@ -6,7 +6,7 @@
 - [x] Recover the remote `main` checkout and verify the original commit and README.
 - [x] Record historical requirements and proposed architecture boundaries.
 - [x] Review the documents for consistency; implementation choices remain provisional.
-- [ ] Review and approve architecture and technology decisions.
+- [x] Approve the read-only backend technology direction and versioned API contract (Task 03.6); exact runtime packages/deployment remain gated by Debian validation.
 - [ ] Define an initial development environment and CI checks.
 - [ ] Select a first narrow, testable vertical slice (recommendation: read-only system inventory API).
 
@@ -17,13 +17,14 @@
 - [x] Document UI design, frontend/API boundary, and prototype-only technology choice.
 - [x] Localize the full Control Center UI with Khmer as the default language and a typed English locale dictionary for future use.
 - [x] Run type checking and production build.
-- [ ] Connect a future read-only API only after its contract and authentication design are approved.
+- [ ] Implement a typed read-only API and explicit Demo/Live provider using the approved contract; keep authentication/remote access out of scope until separately designed.
 
 ## Later milestones
 
 - [x] Add a frontend-only Debian deployment helper with retained releases and explicit rollback.
 - [ ] Run the full mocked installer integration suite and ShellCheck on a Debian CI/VM host; this Windows workspace cannot create the required POSIX symlinks.
-- [ ] Run the Task 03.2 installer baseline matrix in an isolated Debian VM with a snapshot and isolated network before backend/API or coordinated deployment work.
+- [ ] Run the Task 03.2 installer baseline matrix in an isolated Debian VM with a snapshot and isolated network; Task 03.5 was blocked because no compliant Debian VM/disposable machine, usable engine, or recoverable snapshot was available.
+- [ ] Verify the selected Python/FastAPI/Pydantic versions, unprivileged collector access, Nginx proxy, systemd hardening, and rollback on the validated Debian target before backend deployment.
 
 - [ ] Prototype read-only inventory with an explicit privilege boundary.
 - [ ] Define configuration validation, audit events, and rollback contracts.
