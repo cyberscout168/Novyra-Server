@@ -2,7 +2,7 @@
 
 ## Scope and trust boundary
 
-The first backend exposes only read-only OS inventory over `GET /api/v1/...`. It is designed for a local Control Center, not a public management plane. The browser reaches the API through a same-origin Nginx proxy; the backend binds to `127.0.0.1` only. Nginx currently serves the static UI on loopback, but no API proxy/backend is implemented. Remote viewing remains an operator-managed SSH tunnel. No public listener is permitted.
+The backend source exposes only read-only OS inventory over `GET /api/v1/...`. It is designed for a local Control Center, not a public management plane. The future browser integration will use a same-origin Nginx proxy; the backend entry point fixes its listener to `127.0.0.1:8765`. Nginx currently serves only the static UI, with no API proxy. No backend service is installed or running as part of this task. Remote viewing remains an operator-managed SSH tunnel. No public listener is permitted.
 
 Loopback binding is exposure reduction, not authentication. Other local users and a compromised browser are not prevented by this boundary. Before remote/network access is supported, separately define identity, authentication, authorization, CSRF/origin policy, transport, and session lifetime.
 
@@ -30,7 +30,7 @@ Use typed Pydantic response models; validate bounded values and collections befo
 
 Run unprivileged, with read access limited to required system inventory interfaces. Bind configuration is constrained to loopback and cannot be overridden to expose a listener publicly. No secrets are required by this service. Logs go to standard output/error for future service-manager collection and include stable event code/request ID only; redact host values, addresses, MACs, paths, headers, and raw collector output. Apply request and collection limits to prevent resource exhaustion.
 
-Future systemd sandboxing and exact `/proc`/`/sys` read allowances must be verified on the target Debian VM. No unit, package, firewall, Nginx proxy, or host configuration is created by this task.
+Future systemd sandboxing and exact `/proc`/`/sys` read allowances must be verified on the target Debian VM. No backend service, firewall, Nginx proxy, or host configuration is created by this task. Dependency ranges are declared in `pyproject.toml`; no packages were installed in this workspace.
 
 ## Frontend mode separation
 

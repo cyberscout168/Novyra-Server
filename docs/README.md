@@ -6,7 +6,7 @@
 | [Architecture](ARCHITECTURE.md) | Overall component boundaries and future direction |
 | [Backend architecture](BACKEND_ARCHITECTURE.md) | Approved read-only backend modules and runtime boundary |
 | [Data model](DATA_MODEL.md) | Initial domain entities and relationships |
-| [API design](API_DESIGN.md) | Versioned read-only inventory API v1 contract (not implemented) |
+| [API design](API_DESIGN.md) | Versioned read-only inventory API v1 contract and examples |
 | [UI design](UI_DESIGN.md) | Control Center prototype structure and design system |
 | [Localization](LOCALIZATION.md) | Khmer default locale, translation keys, and terminology |
 | [Network gateway](NETWORK_GATEWAY.md) | Deployment modes and safe network changes |

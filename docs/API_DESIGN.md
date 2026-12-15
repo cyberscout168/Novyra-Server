@@ -2,9 +2,11 @@
 
 ## Status and scope
 
-This is the approved design contract for a future read-only inventory API. It is not implemented, and the current Control Center does not issue API requests. The response shapes below are normative for the first implementation unless a later decision record changes them. No mutation, service-status, gateway, or router-configuration endpoint is part of v1.
+This is the approved design contract implemented by the read-only backend under `backend/app/`. It is not installed or integrated with the current Control Center, which still uses demo data and does not issue API requests. No mutation, service-status, gateway, or router-configuration endpoint is part of v1.
 
-The API is a same-origin browser interface served through the existing loopback Nginx site. Nginx may proxy `/api/` to a backend bound only to `127.0.0.1`; there is no direct public or LAN listener. Because loopback is not authentication, remote viewing remains through an operator-managed SSH tunnel. Any change to remote access requires a separate authentication and transport design.
+The intended browser boundary is same-origin through the loopback Nginx site. A future Nginx config may proxy `/api/` to the backend, which binds only to `127.0.0.1`; that proxy is not configured yet and there is no direct public or LAN listener. Because loopback is not authentication, remote viewing remains through an operator-managed SSH tunnel. Any change to remote access requires a separate authentication and transport design.
+
+The development ASGI entry point is `python -m backend.app` and fixes its listener to `127.0.0.1:8765`. No service or Nginx proxy is installed/configured by the backend task. FastAPI's interactive documentation and OpenAPI routes are disabled to avoid exposing an unnecessary interface.
 
 ## Conventions
 
@@ -29,7 +31,7 @@ Readiness only; do not disclose host inventory here.
 }
 ```
 
-`status` is `ok` or `degraded`. Return HTTP 200 when the API is ready to serve requests and HTTP 503 when it is not ready. Health does not expose hostname, versions, paths, or exception details.
+`status` is `ok` or `degraded`. The implemented in-process health route returns `ok` with HTTP 200; no dependency readiness checks exist. Health does not expose hostname, versions, paths, or exception details.
 
 ### `GET /api/v1/system`
 
@@ -83,6 +85,24 @@ All errors use this envelope and never include a traceback, filesystem path, com
 `details` is an array of `{ "field": string, "reason": string }`; it is empty when there is no safe field-specific detail. Stable codes: `validation_error` (400), `not_found` (404), `method_not_allowed` (405), `request_timeout` (504), `collector_unavailable` (503), and `internal_error` (500). Error messages are safe display text; clients branch on code, not message. Unknown paths use 404. Requests with a body or query parameters are rejected with `validation_error`.
 
 Collectors have a maximum 2-second individual budget and an aggregate request budget of 5 seconds. A collector that exceeds its budget is cancelled/abandoned and marked unavailable if the rest of the resource can be returned; if the request itself exceeds 5 seconds, return 504. Do not retry automatically in a way that multiplies the budget. The frontend should use a 6-second abort deadline and show timeout/unavailable state with an explicit retry. Exact implementation mechanics are deferred to implementation, but the observable contract is fixed here.
+
+The implementation rejects all query strings and any GET request declaring a body. Resource collectors execute in worker threads, with a maximum of five active workers and a 2-second per-collector deadline. A worker that does not stop on timeout retains its slot until it exits, limiting accumulation. The aggregate endpoint uses the 5-second overall deadline. Unit tests mock the collector layer; these do not establish real Linux behavior.
+
+## Example responses
+
+Health response:
+
+```json
+{"data":{"status":"ok"},"meta":{"api_version":"v1","collected_at":"2026-01-01T00:00:00.000Z"}}
+```
+
+Partial memory response when the kernel value is unavailable:
+
+```json
+{"data":{"collection_status":"partial","unavailable_reason":"memory_fields_unavailable","total_bytes":1073741824,"used_bytes":null,"available_bytes":null,"utilization_percent":null},"meta":{"api_version":"v1","collected_at":"2026-01-01T00:00:00.000Z"}}
+```
+
+These are schema examples, not captured output from a Linux host.
 
 ## Version and compatibility
 

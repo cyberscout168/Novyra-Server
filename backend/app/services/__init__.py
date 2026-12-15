@@ -1,0 +1,1 @@
+"""Bounded inventory aggregation services."""

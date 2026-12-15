@@ -2,7 +2,7 @@
 
 ## Status
 
-Historical broad project proposal. The approved first backend slice is the narrower, read-only unprivileged service in [Backend architecture](BACKEND_ARCHITECTURE.md) and [API design](API_DESIGN.md). No backend is implemented.
+Historical broad project proposal. The first read-only backend slice is implemented in source under [Backend architecture](BACKEND_ARCHITECTURE.md) and follows the [API design](API_DESIGN.md). It has not been installed or validated on Debian.
 
 ## Proposed component boundaries
 
@@ -36,23 +36,24 @@ The initial backend technology and contract are recorded in ADR-0006 and the lin
 
 Standalone and gateway are explicit profiles with different service ownership. Gateway services must not be silently enabled on standalone installations. See [network gateway](NETWORK_GATEWAY.md).
 
-## Candidate technology assessment (not finalized)
+## Technology assessment
 
 | Candidate | Advantages | Costs and risks | Current position |
 | --- | --- | --- | --- |
 | Debian + systemd + APT | Stable base, mature service/package lifecycle, broad hardware support | Release lifecycle and package integration need maintenance; distro-specific behavior | Strong platform proposal |
 | React + TypeScript | Mature component ecosystem and type checking for a rich control UI | Build/dependency supply chain and long-term frontend maintenance | Candidate for UI prototype |
-| Rust | Memory safety and static binaries can suit a narrow privileged agent | Hiring/learning cost; async and system integration complexity | Candidate, compare with Go/Python for prototype |
+| Python 3 + FastAPI + Pydantic | Typed HTTP/API schemas, validation, and practical Linux read-only collectors | Runtime/package lifecycle and exact Debian support need validation; Python process hardening | Accepted for read-only API architecture in ADR-0006; exact releases pending Debian validation |
+| Rust | Memory safety and static binaries can suit a narrow privileged agent | Hiring/learning cost; async and system integration complexity | Future privileged-agent candidate only; no agent is part of the first API |
 | Docker Engine | Familiar app packaging and broad ecosystem | Privileged daemon, image supply chain, storage/network complexity | Integrate as optional upstream service; isolate carefully |
 | Samba | Mature SMB implementation and broad client support | Complex ACL/identity semantics and safe configuration reloads | Preferred SMB upstream candidate |
 | OpenSSH/SFTP | Mature secure file transfer without separate SFTP daemon | Account/chroot/key lifecycle and compatibility work | Candidate for optional file transfer |
 | nftables | Native modern Linux packet filter framework | Ruleset ownership, persistence, and recovery need careful design | Gateway proposal, not yet adopted |
 
-Dependencies, exact versions, support lifecycle, licensing, upgrade path, and threat analysis must be reviewed in a decision record before adoption.
+Exact dependency versions, support lifecycle, licensing, upgrade path, and threat analysis must be reviewed before production adoption. See [ADR-0006](DECISIONS.md#adr-0006-use-python-3-fastapi-and-pydantic-for-the-read-only-api).
 
 ## Open architecture questions
 
-- Single-host modular service versus a supervisor/agent split and its IPC mechanism.
+- Whether later privileged work justifies a supervisor/agent split and its IPC mechanism.
 - API authentication, local TLS/socket strategy, identity integration, and session lifecycle.
 - State database choice, backup/restore semantics, and migrations.
 - Which upstream network manager owns interfaces on supported Debian releases.

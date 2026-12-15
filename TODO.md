@@ -8,7 +8,7 @@
 - [x] Review the documents for consistency; implementation choices remain provisional.
 - [x] Approve the read-only backend technology direction and versioned API contract (Task 03.6); exact runtime packages/deployment remain gated by Debian validation.
 - [ ] Define an initial development environment and CI checks.
-- [ ] Select a first narrow, testable vertical slice (recommendation: read-only system inventory API).
+- [x] Select and implement the first narrow vertical slice: read-only system inventory API (Task 03.7).
 
 ## Control Center prototype
 
@@ -17,7 +17,8 @@
 - [x] Document UI design, frontend/API boundary, and prototype-only technology choice.
 - [x] Localize the full Control Center UI with Khmer as the default language and a typed English locale dictionary for future use.
 - [x] Run type checking and production build.
-- [ ] Implement a typed read-only API and explicit Demo/Live provider using the approved contract; keep authentication/remote access out of scope until separately designed.
+- [x] Implement a typed read-only backend API using the approved contract; Demo/Live frontend integration remains separate.
+- [ ] Run backend mocked unit tests and static Python checks when a Python 3.11+ development interpreter is available; the Python launch aliases here cannot start and pytest is absent.
 
 ## Later milestones
 
@@ -26,7 +27,7 @@
 - [ ] Run the Task 03.2 installer baseline matrix in an isolated Debian VM with a snapshot and isolated network; Task 03.5 was blocked because no compliant Debian VM/disposable machine, usable engine, or recoverable snapshot was available.
 - [ ] Verify the selected Python/FastAPI/Pydantic versions, unprivileged collector access, Nginx proxy, systemd hardening, and rollback on the validated Debian target before backend deployment.
 
-- [ ] Prototype read-only inventory with an explicit privilege boundary.
+- [x] Implement read-only inventory collectors with an explicit unprivileged boundary; Debian runtime validation remains blocked.
 - [ ] Define configuration validation, audit events, and rollback contracts.
 - [ ] Prototype standalone-server installation and management access hardening.
 - [ ] Evaluate gateway setup in an isolated lab, including failure recovery.

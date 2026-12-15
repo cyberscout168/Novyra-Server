@@ -195,3 +195,46 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 - The final report update records the confirmed commit and push status; its report-only commit is tracked separately in the final response.
 - Remaining blocker: provide an isolated Debian VM with snapshot and network separation, then complete Task 03.5 installer baseline before implementation/deployment validation.
 - Recommended next task: complete the isolated Debian readiness and Task 03.5 baseline matrix; after it passes, implement the API contract in a separate Task 03.7 while retaining explicit Demo/Live UI states.
+
+---
+
+# NOVYRA Server — Task 03.7 read-only inventory backend
+
+## Repository and prerequisite status
+
+- Starting branch: `main`; starting local and remote commit: `684c0b06fd79329349cab1d958add8b9ce587aa4`.
+- The worktree was clean before implementation. No `AGENTS.md` was found in the repository or its searched parent location.
+- Reviewed the latest report, `TODO.md`, backend architecture, API contract, and backend security model.
+- Task 03.5's isolated Debian readiness gate remains blocked. No compliant Debian VM/disposable machine with a recoverable snapshot and isolated network is recorded as available. Work was limited to source implementation and mocked tests; no Linux integration, install, service start, or deployment was performed.
+
+## Implementation
+
+- Added a modular Python 3.11+, FastAPI, Pydantic v2 application under `backend/app/`, with typed v1 response/error models, structured redacted logs, safe error handlers, request IDs in headers/error metadata, no-store headers, and disabled OpenAPI/docs routes.
+- Implemented all seven approved GET routes: health, system, aggregate inventory, CPU, memory, storage, and network.
+- Added read-only collectors for hostname/OS/kernel/uptime, CPU identity/logical processors/load and two-sample utilization, `/proc/meminfo`, `/sys/block`, `/proc/self/mountinfo` plus `statvfs`, interface sysfs counters/state/MAC, IPv4 ioctls, and IPv6 `/proc/net/if_inet6`.
+- Missing, malformed, permission-denied, unsupported, and timed-out fields become null/partial/unavailable values. Inventory input reads are fixed in code; request query parameters and declared GET bodies are rejected.
+- Set the ASGI listener to fixed `127.0.0.1:8765`; no bind-address override, root privilege, shell/subprocess, mutation endpoint, service, Nginx proxy, or installer change was added.
+- Added 2-second per-collector and 5-second aggregate deadlines, a five-worker cap, bounded input reads and collection sizes, Pydantic field/relationship validation, and sanitized public errors.
+- Storage currently includes `/`, `/boot`, `/boot/efi`, and direct-child mounts under `/srv`, while omitting pseudo-filesystems and bind mounts. GPU/temperature/SMART/RAID/process/service/routing/DNS/Wi-Fi inventory is unsupported. Non-Linux collectors may return unavailable/partial data.
+
+## Tests and validation actually performed
+
+- Added mocked collector and API tests for success envelopes/routes, missing and malformed files, simulated permission errors, device/mount filtering, unavailable interfaces, schema-invalid values, sanitized errors, and collector/request timeouts.
+- The unit tests were **not run**. `python --version` and `py -0p` could not start a usable interpreter; `pytest` and `ruff` are not installed. No Python package was installed on the DevPC. This is an environment limitation, not a passing test result.
+- PowerShell parsed the JSON examples in `docs/API_DESIGN.md`; a source scan found all seven expected route declarations and no `subprocess`, `shell=True`, `os.system`, or `Popen` use in backend code.
+- Local Markdown link scan found no broken relative links. `git diff --check` passed. A credential-pattern scan found no populated secret assignments in changed backend/docs files.
+- The API process was not started. No real host collector run, Linux test, Debian integration test, frontend integration, installer change, or systemd/Nginx configuration was performed. The DevPC was not used as an installation or integration target.
+
+## Files changed
+
+- Added `pyproject.toml`, `backend/app/` modules, and mocked tests in `tests/backend/`.
+- Updated `.gitignore`, `TODO.md`, `docs/API_DESIGN.md`, `docs/BACKEND_ARCHITECTURE.md`, `docs/SECURITY_MODEL.md`, `docs/ARCHITECTURE.md`, `docs/README.md`, and this report.
+- No frontend source, installer, Nginx deployment, systemd service, firewall, router, or host configuration changed.
+
+## Git delivery and remaining work
+
+- Starting commit: `684c0b06fd79329349cab1d958add8b9ce587aa4`.
+- Feature commit: pending.
+- Push status: pending remote-history check and commit.
+- Blockers: mocked tests still need execution in a Python 3.11+ development environment; real collectors and runtime permissions need validation only in the required isolated Debian environment after the Task 03.5 gate.
+- Recommended next task: provide the isolated Debian VM and complete the Task 03.5 installer baseline, then run the backend integration matrix there. Proceed to frontend Demo/Live integration only after those checks and contract behavior are confirmed.
