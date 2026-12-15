@@ -264,11 +264,11 @@ ensure_directories() {
   if [[ "$TEST_MODE" != 1 ]]; then
     local base_metadata base_owner base_mode releases_metadata releases_owner releases_mode
     base_metadata=$(stat -c '%u %a' "$BASE_DIR") || die "$EXIT_DEPLOY" "Cannot inspect application-directory ownership: $BASE_DIR"
-    read -r base_owner base_mode <<< "$base_metadata"
+    IFS=' ' read -r base_owner base_mode <<< "$base_metadata"
     [[ "$base_owner" == 0 ]] || die "$EXIT_DEPLOY" "$BASE_DIR must be owned by root. No ownership changes were made."
     (( (8#$base_mode & 0022) == 0 )) || die "$EXIT_DEPLOY" "$BASE_DIR must not be group- or world-writable. No permission changes were made."
     releases_metadata=$(stat -c '%u %a' "$RELEASES_DIR") || die "$EXIT_DEPLOY" "Cannot inspect release-directory ownership: $RELEASES_DIR"
-    read -r releases_owner releases_mode <<< "$releases_metadata"
+    IFS=' ' read -r releases_owner releases_mode <<< "$releases_metadata"
     [[ "$releases_owner" == 0 ]] || die "$EXIT_DEPLOY" "$RELEASES_DIR must be owned by root. Inspect and repair ownership deliberately; no ownership changes were made."
     (( (8#$releases_mode & 0022) == 0 )) || die "$EXIT_DEPLOY" "$RELEASES_DIR must not be group- or world-writable. Repair its permissions deliberately; no mode changes were made."
   fi
