@@ -2,7 +2,7 @@
 
 NOVYRA Server is a planned Debian-based platform for administering servers and infrastructure. Its historical direction includes a future all-in-one installation ISO, Khmer and English support, a web Control Center, modular services, file sharing, application deployment, monitoring, backups, and network management.
 
-This repository is at the project foundation stage. The documents in [`docs/`](docs/README.md) describe the proposed boundaries, security posture, and milestones. They distinguish established product requirements from technical proposals that still need validation. No appliance image or production management service is implemented yet.
+The repository now includes a **frontend-only Control Center prototype**. It uses fictional sample data and does not connect to a server or perform privileged operations. The documents in [`docs/`](docs/README.md) describe the project boundaries, security posture, and milestones. Platform-wide technology choices remain proposals unless a decision record says otherwise.
 
 ## Deployment profiles
 
@@ -13,7 +13,25 @@ The ISP router assistant is a future guided workflow. It must explain router and
 
 ## Current status
 
-See [`TODO.md`](TODO.md), [`report.md`](report.md), and the project documents under [`docs/`](docs/README.md). Stack choices remain proposals pending a focused evaluation and decision record.
+The prototype includes Overview, System inventory, Storage, Network interfaces, and Services pages. Every view is read only; sample values are identified in the interface. There is no backend/API connection.
+
+### Run locally
+
+Requires Node.js and npm.
+
+```sh
+npm install
+npm run dev
+```
+
+Check types and create a production build:
+
+```sh
+npm run typecheck
+npm run build
+```
+
+See [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md), [`docs/API_DESIGN.md`](docs/API_DESIGN.md), [`TODO.md`](TODO.md), and [`report.md`](report.md) for implementation details and limitations.
 
 ## Contributing
 

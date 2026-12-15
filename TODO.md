@@ -10,6 +10,14 @@
 - [ ] Define an initial development environment and CI checks.
 - [ ] Select a first narrow, testable vertical slice (recommendation: read-only system inventory API).
 
+## Control Center prototype
+
+- [x] Build responsive, hash-navigated UI for Overview, System inventory, Storage, Network, and Services.
+- [x] Keep fictional sample data separate and typed; expose no server mutation controls.
+- [x] Document UI design, frontend/API boundary, and prototype-only technology choice.
+- [x] Run type checking and production build.
+- [ ] Connect a future read-only API only after its contract and authentication design are approved.
+
 ## Later milestones
 
 - [ ] Prototype read-only inventory with an explicit privilege boundary.

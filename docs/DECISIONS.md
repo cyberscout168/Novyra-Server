@@ -23,6 +23,13 @@ This index distinguishes proposals from approved choices. No stack decision has 
 - **Decision:** Route typed, allowlisted operations through a small privileged component; reject arbitrary commands and paths; revalidate preconditions at the privileged boundary.
 - **Consequences:** Each new operation has explicit authorization, validation, audit, and failure semantics.
 
+## ADR-0004: Use React, TypeScript, and Vite for the Control Center prototype
+
+- **Status:** Accepted for the frontend prototype only
+- **Context:** The repository had no existing frontend, package manifest, or UI framework. Task 03.1 requires multiple responsive, navigable screens and typed sample models.
+- **Decision:** Implement this isolated UI prototype with React, TypeScript, and Vite. Use native hash navigation and CSS/SVG for the small set of interactions and visualizations; avoid a routing or chart dependency.
+- **Consequences:** This adds a Node-based development/build toolchain for the UI. It does not finalize the backend language, API, privileged agent, packaging, or platform-wide stack. Demo data remains in a separate typed module and is not fetched from a host.
+
 ## Decisions awaiting evidence
 
 - UI framework; API implementation language; privileged agent language and IPC.
