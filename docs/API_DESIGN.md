@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This is the approved design contract implemented by the read-only backend under `backend/app/`. It is not installed or integrated with the current Control Center, which still uses demo data and does not issue API requests. No mutation, service-status, gateway, or router-configuration endpoint is part of v1.
+This is the approved design contract implemented by the read-only backend under `backend/app/` and consumed by the frontend's typed aggregate inventory client. No mutation, service-status, gateway, or router-configuration endpoint is part of v1.
 
 The intended browser boundary is same-origin through the loopback Nginx site. A future Nginx config may proxy `/api/` to the backend, which binds only to `127.0.0.1`; that proxy is not configured yet and there is no direct public or LAN listener. Because loopback is not authentication, remote viewing remains through an operator-managed SSH tunnel. Any change to remote access requires a separate authentication and transport design.
 
@@ -110,17 +110,19 @@ The URL major version is authoritative. Within `/v1`, additive optional fields m
 
 ## Frontend mapping and operating modes
 
-Current `src/types.ts` models are presentation types, and `src/data/demo.ts` supplies fictional values. The future adapter maps wire data as follows:
+`src/types.ts` models are presentation types, and `src/data/demo.ts` supplies fictional values only for Demo mode. The adapter maps wire data as follows:
 
 | API value | Current view model |
 | --- | --- |
 | `system.hostname`, distribution, release, kernel, architecture | `SystemInfo`; format `uptime_seconds` as a localized duration |
 | CPU model, architecture, logical processors, utilization | `CpuInfo`; format the three load numbers for the current display string |
 | Memory byte counts | `MemoryInfo` GiB values using `bytes / 1,073,741,824` |
-| Storage byte counts, kind, filesystem, mount point | `StorageDevice`; convert bytes to GiB and map `nvme/ssd/hdd` to display labels; missing values need nullable view types or a visible unavailable placeholder |
+| Storage device and filesystem byte counts, kind, mount point | `HardwareDevice` and `StorageDevice`; convert bytes to GiB and map enum values; unknown values remain nullable |
 | Network interface and addresses/counters | `NetworkInterface`; format addresses, Mbps and byte counters for display; map enum values explicitly |
 | No v1 equivalent | `ServiceStatus`; Live mode must show an explicit unavailable/not-in-v1 state, never demo services |
 
-Demo mode remains an explicit local sample provider. Live mode calls the API and represents loading, partial data, unavailable data, timeout, and errors distinctly. A failed Live request must never silently substitute `createDemoSnapshot()` or retain fictional values under a Live label. If unavailable, show localized state and retry; do not present unknown as zero. The current app has no mode selector, API client, or Live mode; these are future frontend work, not implemented behavior.
+Demo mode remains the default local sample provider. Live mode calls only `GET /api/v1/inventory`, validates the response envelope and nested fields, and maps bytes to GiB and API enums to presentation labels. Unknown values remain null and render as unavailable. CPU history, GPU, and service status have no v1 equivalent and are not populated from demo data in Live mode. Failed requests show localized unavailable, timeout, or malformed-response states; manual refresh is available, with no automatic retry. A failed refresh may retain the last successful Live snapshot with a visible stale-data warning. Live never falls back to Demo mode.
+
+The API client uses a six-second browser abort deadline and ignores additive unknown object properties for v1 compatibility while validating known required fields and value bounds. Real same-origin Live requests require an external `/api/` reverse proxy to the backend's loopback listener. Nginx configuration and real integration validation are outside the frontend task and remain deferred to the isolated Debian environment.
 
 Authentication is intentionally not claimed by this read-only contract. Loopback binding and same-origin proxy reduce exposure but do not protect against other local users or a compromised browser. Before providing access beyond the local machine/administrator SSH tunnel, approve authentication, authorization, CSRF/origin, and transport protections.

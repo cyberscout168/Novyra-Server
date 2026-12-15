@@ -1,48 +1,60 @@
 export type PageId = 'overview' | 'inventory' | 'storage' | 'network' | 'services';
+export type DataMode = 'demo' | 'live';
+export type CollectionStatus = 'complete' | 'partial' | 'unavailable';
 
 export interface SystemInfo {
-  hostname: string;
-  distribution: string;
-  release: string;
-  kernel: string;
-  architecture: string;
-  uptime: string;
+  hostname: string | null;
+  distribution: string | null;
+  release: string | null;
+  kernel: string | null;
+  architecture: string | null;
+  uptime: string | null;
 }
 
 export interface CpuInfo {
-  model: string;
-  architecture: string;
-  logicalProcessors: number;
-  utilization: number;
-  loadAverage: string;
+  model: string | null;
+  architecture: string | null;
+  logicalProcessors: number | null;
+  utilization: number | null;
+  loadAverage: string | null;
 }
 
 export interface MemoryInfo {
-  totalGiB: number;
-  usedGiB: number;
-  availableGiB: number;
+  totalGiB: number | null;
+  usedGiB: number | null;
+  availableGiB: number | null;
+  utilizationPercent: number | null;
+}
+
+export type StorageKind = 'NVMe' | 'SSD' | 'HDD' | 'Other' | 'Unknown';
+
+export interface HardwareDevice {
+  name: string | null;
+  model: string | null;
+  capacityGiB: number | null;
+  type: StorageKind;
 }
 
 export interface StorageDevice {
   name: string;
-  model: string;
-  capacityGiB: number;
-  filesystem: string;
-  usedGiB: number;
-  availableGiB: number;
-  mountPoint: string;
-  type: 'NVMe' | 'SSD' | 'HDD';
+  model: string | null;
+  capacityGiB: number | null;
+  filesystem: string | null;
+  usedGiB: number | null;
+  availableGiB: number | null;
+  mountPoint: string | null;
+  type: StorageKind;
 }
 
 export interface NetworkInterface {
   name: string;
-  macAddress: string;
-  address: string;
-  type: 'Ethernet' | 'Bridge' | 'Loopback';
+  macAddress: string | null;
+  address: string | null;
+  type: 'Ethernet' | 'Bridge' | 'Loopback' | 'Other' | 'Unknown';
   state: 'Connected' | 'Disconnected' | 'Unknown';
-  speed: string;
-  rx: string;
-  tx: string;
+  speed: string | null;
+  rx: string | null;
+  tx: string | null;
 }
 
 export interface ServiceStatus {
@@ -53,13 +65,40 @@ export interface ServiceStatus {
   uptime: string;
 }
 
-export interface DemoSnapshot {
+export interface DashboardSnapshot {
+  source: DataMode;
+  collectionStatus: CollectionStatus;
+  collectedAt: string | null;
+  collectionStartedAt: string | null;
+  collectionFinishedAt: string | null;
   system: SystemInfo;
   cpu: CpuInfo;
   memory: MemoryInfo;
   storage: StorageDevice[];
+  hardwareDevices: HardwareDevice[];
   interfaces: NetworkInterface[];
+  services: ServiceStatus[] | null;
+}
+
+export interface DemoSnapshot extends DashboardSnapshot {
+  source: 'demo';
   services: ServiceStatus[];
+}
+
+export interface LiveSnapshot extends DashboardSnapshot {
+  source: 'live';
+  services: null;
+}
+
+export type LiveFailure = 'unavailable' | 'timeout' | 'invalid';
+
+export interface DashboardState {
+  mode: DataMode;
+  data: DashboardSnapshot | null;
+  loading: boolean;
+  refreshing: boolean;
+  error: LiveFailure | null;
+  lastSuccessfulAt: string | null;
 }
 
 export type ResourceState<T> =

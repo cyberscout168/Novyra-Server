@@ -422,3 +422,19 @@ h1,h2,p { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.mode-control select,.refresh-button { border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; background: var(--surface); color: var(--text); font: inherit; font-size: 9px; }
+.mode-control select:focus-visible,.refresh-button:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.refresh-button { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.refresh-button:disabled { opacity: .55; cursor: wait; }
+.live-tag { border: 1px solid rgba(91,214,160,.2); border-radius: 5px; padding: 5px 8px; color: #7dd7a9; font-size: 9px; }
+.live-alert,.live-error-panel,.live-unavailable-panel { margin-bottom: 14px; padding: 12px 14px; border: 1px solid rgba(232,180,100,.22); border-radius: 9px; background: rgba(232,180,100,.045); color: #d9b479; font-size: 10px; line-height: 1.6; }
+.live-alert span { display: block; color: #aa9b80; }
+.live-error-panel { min-height: 150px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; }
+.live-error-panel p { margin: 0; }
+.live-unavailable-panel { min-height: 180px; display: flex; flex-direction: column; justify-content: center; align-items: center; color: #a9a1b9; }
+.live-current-reading { height: 140px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; color: #c7b6ff; font-size: 28px; font-weight: 700; }
+.live-current-reading span { color: #817a90; font-size: 9px; font-weight: 400; }
+.collection-stamp { margin-top: 14px; color: #7d758d; font-size: 9px; text-align: right; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+@media (max-width: 620px) { .refresh-button { font-size: 0; padding: 7px; } .mode-control select { max-width: 72px; padding: 6px 4px; } }

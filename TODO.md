@@ -18,6 +18,8 @@
 - [x] Localize the full Control Center UI with Khmer as the default language and a typed English locale dictionary for future use.
 - [x] Run type checking and production build.
 - [x] Implement a typed read-only backend API using the approved contract; Demo/Live frontend integration remains separate.
+- [x] Integrate the Khmer-first Control Center with explicit Demo and Live modes and validated API v1 inventory responses.
+- [ ] Validate real frontend/backend communication through a same-origin loopback proxy in the isolated Debian environment; proxy configuration is not yet available.
 - [ ] Run backend mocked unit tests and static Python checks when a Python 3.11+ development interpreter is available; the Python launch aliases here cannot start and pytest is absent.
 
 ## Later milestones

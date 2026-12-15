@@ -239,3 +239,44 @@ This is an audit and static-validation checkpoint only. Backend/API/frontend int
 - This report status update is committed separately after the feature commit so the report records the confirmed SHA and push result.
 - Blockers: mocked tests still need execution in a Python 3.11+ development environment; real collectors and runtime permissions need validation only in the required isolated Debian environment after the Task 03.5 gate.
 - Recommended next task: provide the isolated Debian VM and complete the Task 03.5 installer baseline, then run the backend integration matrix there. Proceed to frontend Demo/Live integration only after those checks and contract behavior are confirmed.
+
+---
+
+# NOVYRA Server — Task 03.8 frontend Demo/Live integration
+
+## Repository and prerequisites
+
+- Starting branch: `main`; starting commit: `997de53147ea3fff9b5197b63fc8542ece4856b8` (same as the local `origin/main` tracking ref at task start).
+- Reviewed the latest report, `TODO.md`, frontend source, `docs/API_DESIGN.md`, and Task 03.7 backend schemas and routes. No `AGENTS.md` was present in the repository/workspace locations inspected.
+- Task 03.5 remains blocked: no compliant isolated Debian VM, isolated network, or recoverable snapshot is available. Work was limited to frontend source, documentation, and mocked API/controller tests. No backend process, installation, Nginx proxy, or real integration test was run. The DevPC was not used as an installation or integration testing target.
+
+## Implementation
+
+- Added a typed client for the approved `GET /api/v1/inventory` aggregate endpoint. It validates the v1 envelope, collection statuses, timestamps, nullable fields, enums, numerical bounds, network address shape, and collection limits; it ignores additive unknown properties for v1 compatibility. Requests use `Accept: application/json`, `no-store`, a six-second abort deadline, and explicit network/timeout/invalid-response errors.
+- Added a mapping layer for system, CPU, memory, storage devices/filesystems, and network interfaces. Byte values convert to GiB or readable counters. Unsupported CPU history, GPU inventory, memory pressure, and service status remain unavailable in Live mode.
+- Added a dashboard state controller for the default Demo mode, explicit Live mode, mode switching, cancellation of stale requests, manual refresh, partial/unavailable responses, stale-live refresh errors, and last successful collection timestamp. Failed Live requests never substitute demo data. A failed refresh may retain the last successful Live snapshot and displays a stale-data warning.
+- Updated all dashboard pages to accept nullable inventory values. Live pages do not show the sample CPU chart, sample services, or demo GPU. Khmer remains the default locale, including new mode, connection, timeout, retry, partial, stale, and unavailable strings. The existing dark/violet design was retained and extended for mode, alert, and refresh controls.
+- The frontend uses same-origin `/api/v1/inventory`. A same-origin reverse proxy to the backend's loopback listener is still required; this task did not configure Nginx or deployment.
+
+## Files changed
+
+- Updated `src/types.ts`, `src/data/demo.ts`, `src/i18n.ts`, `src/pages.tsx`, `src/app/App.tsx`, and `src/styles.css`.
+- Added `src/api/client.ts`, `src/api/mapInventory.ts`, `src/data/dashboard-controller.ts`, and `tests/frontend/live-mode.test.ts`.
+- Updated `package.json`, `docs/UI_DESIGN.md`, `docs/API_DESIGN.md`, `TODO.md`, and this report.
+- No backend, installer, Nginx, systemd, firewall, router, or host configuration was changed.
+
+## Validation actually performed
+
+- `npm.cmd run typecheck`: passed.
+- `npm.cmd test`: passed, 13 assertions/subtests covering Demo mode, successful Live mapping, unavailable and timeout errors, malformed API responses, API fetch success/network/deadline handling, partial nullable data, refresh, and switching modes. Tests use mocked responses; no real backend was contacted.
+- `npm.cmd run build`: passed; Vite generated the production bundle.
+- Visual inspection was not performed. No browser session or Debian UI environment was used. Real frontend/backend integration remains deferred.
+- No backend tests, Debian tests, installer tests, or ShellCheck results are claimed by this task.
+
+## Git delivery and remaining work
+
+- Starting commit: `997de53147ea3fff9b5197b63fc8542ece4856b8`.
+- Feature commit: pending at report authoring time.
+- Push status: pending remote-history/access verification; no push result is claimed yet.
+- Remaining blockers: complete Task 03.5 in an isolated Debian environment, configure and validate the same-origin `/api/` proxy in that authorized environment, and perform real frontend/backend and visual validation there. Backend mocked Python tests are also still pending a usable Python 3.11+ development environment.
+- Recommended next task: provision the isolated Debian VM and complete the Task 03.5 installer baseline, then validate the loopback proxy and Task 03.8 Live UI against the backend in that environment before starting Task 03.9.

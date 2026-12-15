@@ -2,15 +2,15 @@
 
 ## Status and scope
 
-This describes the frontend-only NOVYRA Server Control Center prototype. It is not a production interface and has no server connection. Every displayed host, device, network, uptime, utilization, and service value is fictional sample data. The UI has no control that changes a real system.
+The NOVYRA Server Control Center is a read-only interface with two explicit data modes. Demo mode is the default and uses fictional local sample data. Live mode calls the typed same-origin `/api/v1/inventory` client and displays only validated API data. The UI has no control that changes a real system.
 
 ## Information architecture
 
-- **Overview:** sample CPU, memory, aggregate storage, uptime, processor, OS, kernel, host, and interface summary.
-- **System inventory:** OS/release/kernel/hostname/architecture/uptime, CPU details, memory, storage devices, and a clearly illustrative graphics entry.
-- **Storage:** volume capacity, filesystem, mount point, used and available space. No format, mount, partition, or delete actions.
-- **Network:** interface name, MAC, sample IP, type, state, speed, and illustrative traffic counters. No network configuration.
-- **Services:** sample service name, description, category, state, and uptime. No lifecycle controls.
+- **Overview:** CPU, memory, filesystem capacity, uptime, processor, OS, kernel, host, and interface summary. Demo mode values are samples; Live mode uses the backend snapshot.
+- **System inventory:** OS/release/kernel/hostname/architecture/uptime, CPU details, memory, and physical storage devices. GPU inventory is explicitly unavailable because API v1 does not provide it.
+- **Storage:** filesystem capacity, filesystem, mount point, used and available space. No format, mount, partition, or delete actions.
+- **Network:** interface name, MAC, assigned IP addresses, type, state, link speed, and counters when available. No network configuration.
+- **Services:** Demo mode shows illustrative service data. Live mode explains that service status is not part of API v1. No lifecycle controls.
 
 Sidebar links use the URL hash (`#/overview`, `#/inventory`, `#/storage`, `#/network`, `#/services`) so page state is navigable and refreshable without a routing dependency. A mobile menu opens and closes the same navigation; choosing a page closes it.
 
@@ -22,9 +22,9 @@ Cards, tables, labels, status pills, progress meters, the utilization chart, and
 
 ## Data and states
 
-Domain types are in `src/types.ts`; all fictional values are in `src/data/demo.ts`. Presentation components receive typed values rather than embedding host details. The app shows a loading state before rendering the sample snapshot. Empty and error state components are available for a future data adapter; no real request or failure is simulated today.
+Domain types are in `src/types.ts`; fictional values are isolated in `src/data/demo.ts`. `src/api/client.ts` validates the aggregate v1 response at runtime, uses a six-second abort deadline, and distinguishes network, timeout, and malformed-response errors. `src/api/mapInventory.ts` adapts validated wire values to nullable presentation types. `DashboardController` owns mode changes, refresh, stale-live snapshot behavior, and request cancellation. Live failures never fall back to demo values. A failed refresh may retain the last real Live snapshot and marks it stale with a visible message.
 
-The persistent Khmer equivalents of “Sample data”, “Read only”, and “No live host connection” clarify that this is a demo. Service statuses and the overview “running” indicator are explicitly marked sample values. Khmer is the default locale; visible labels are resolved from the typed dictionaries in `src/i18n.ts`.
+Khmer is the default locale. Mode, connection, loading, timeout, unavailable, partial, stale, retry, and last-collection states are translated in the dictionaries in `src/i18n.ts`. Demo data is marked as sample data. Live fields that are null remain visibly unavailable; Live does not display the sample CPU history, demo services, or illustrative GPU entry.
 
 ## Localization
 
@@ -36,4 +36,4 @@ Navigation is implemented with links, the mobile drawer uses labeled buttons, th
 
 ## Limitations
 
-No live metrics, polling, filtering, sorting, authentication, API calls, persistence, graph library, or service controls are implemented. Khmer rendering and responsive page widths were checked in Chrome at desktop and mobile sizes for this localization task; keyboard, screen-reader, and other operating-system/font review remain necessary before product use.
+Live data requires the deployment's same-origin `/api/` proxy to the loopback backend. The Nginx proxy is not configured by this frontend task; until it exists, Live mode correctly reports a connection error. The UI refreshes on request and does not poll. No authentication, filtering, sorting, persistence, or service controls are implemented. Real frontend/backend integration and visual review on Debian remain deferred to the isolated Debian environment.
